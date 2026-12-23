@@ -1,0 +1,38 @@
+name: Extract Vision project ZIP
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract-and-commit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Extract project files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f vision-completed.zip
+          mkdir -p .vision-extract
+          unzip -q vision-completed.zip -d .vision-extract
+          source_dir=".vision-extract/vision"
+          if [ ! -d "$source_dir" ]; then
+            source_dir="$(find .vision-extract -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+          fi
+          test -n "$source_dir"
+          cp -a "$source_dir"/. .
+          rm -rf .vision-extract
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No extracted file changes to commit."
+          else
+            git commit -m "Extract Vision project source files"
+            git push
+          fi
