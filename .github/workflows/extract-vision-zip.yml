@@ -2,6 +2,9 @@ name: Extract Vision project ZIP
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/run-extraction.txt"
 
 permissions:
   contents: write
