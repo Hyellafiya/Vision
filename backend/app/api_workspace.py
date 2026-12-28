@@ -19,7 +19,7 @@ DOC_COLUMNS = "id,name,kind,size,created_at"
 async def documents(request, user):
     uid = user["id"]
     if request.method == "GET":
-        return await db.select("documents", {"user_id": uid}, order="-created_at", columns=DOC_COLUMNS)
+        return await db.select("v_documents", {"user_id": uid}, order="-created_at", columns=DOC_COLUMNS)
     if int(request.headers.get("content-length") or 0) > files.MAX_BYTES + 100_000:
         raise ApiError(413, "Files must be 10 MB or smaller")
     if not request.headers.get("content-length"):
@@ -28,7 +28,7 @@ async def documents(request, user):
     if not hasattr(upload, "read"):
         raise ApiError(400, "Choose a file")
     cap = {"free": 20, "pro": 200, "premium": 1000, "enterprise": 10000}[user["plan"]]
-    if len(await db.select("documents", {"user_id": uid}, limit=cap, columns="id")) >= cap:
+    if len(await db.select("v_documents", {"user_id": uid}, limit=cap, columns="id")) >= cap:
         raise ApiError(402, "Your document limit is reached")
     data, name = await upload.read(), files.safe_name(upload.filename or "file")
     kind = files.check(name, data)
@@ -46,7 +46,7 @@ async def documents(request, user):
     doc_id = str(uuid.uuid4())
     path = f"{uid}/{doc_id}/{name}"
     await db.upload(path, data, upload.content_type or "application/octet-stream")
-    doc = await db.insert("documents", {"id": doc_id, "user_id": uid, "name": name, "kind": kind,
+    doc = await db.insert("v_documents", {"id": doc_id, "user_id": uid, "name": name, "kind": kind,
                                         "size": len(data), "storage_path": path, "text_content": content})
     indexed = False
     if kind != "image":
@@ -54,7 +54,7 @@ async def documents(request, user):
         try:
             vectors = await engine.embed(pieces)
             if vectors:
-                await db.insert("document_chunks", [
+                await db.insert("v_document_chunks", [
                     {"document_id": doc_id, "user_id": uid, "content": c, "embedding": json.dumps(v)}
                     for c, v in zip(pieces, vectors)])
                 indexed = True
@@ -65,10 +65,10 @@ async def documents(request, user):
 
 @endpoint()
 async def document(request, user):
-    doc = await owned("documents", request.path_params["id"], user)
+    doc = await owned("v_documents", request.path_params["id"], user)
     if doc["storage_path"]:
         await db.remove_files([doc["storage_path"]])
-    await db.delete("documents", {"id": doc["id"]})
+    await db.delete("v_documents", {"id": doc["id"]})
     return {"ok": True}
 
 
@@ -77,14 +77,14 @@ async def library_search(request, user):
     query = request.query_params.get("q", "")[:300].strip()
     if not query:
         return {"method": "none", "results": []}
-    names = {d["id"]: d["name"] for d in await db.select("documents", {"user_id": user["id"]}, columns="id,name")}
+    names = {d["id"]: d["name"] for d in await db.select("v_documents", {"user_id": user["id"]}, columns="id,name")}
     vectors = await engine.embed([query])
     if vectors:
-        rows = await db.rpc("match_chunks", {"p_user": user["id"], "p_embedding": json.dumps(vectors[0])})
+        rows = await db.rpc("v_match_chunks", {"p_user": user["id"], "p_embedding": json.dumps(vectors[0])})
         return {"method": "semantic", "results": [{"document_id": r["document_id"], "name": names.get(r["document_id"]),
                                                    "excerpt": r["content"][:400]} for r in rows]}
     results = []
-    for doc in await db.select("documents", {"user_id": user["id"], "kind": ("neq", "image")}):
+    for doc in await db.select("v_documents", {"user_id": user["id"], "kind": ("neq", "image")}):
         at = doc["text_content"].lower().find(query.lower())
         if at >= 0:
             results.append({"document_id": doc["id"], "name": doc["name"],
@@ -96,25 +96,25 @@ async def library_search(request, user):
 async def collections(request, user):
     if request.method == "POST":
         name = text(await body(request), "name", 120)
-        return await db.insert("collections", {"user_id": user["id"], "name": name})
-    return await db.select("collections", {"user_id": user["id"]}, order="-created_at")
+        return await db.insert("v_collections", {"user_id": user["id"], "name": name})
+    return await db.select("v_collections", {"user_id": user["id"]}, order="-created_at")
 
 
 @endpoint()
 async def collection(request, user):
-    row = await owned("collections", request.path_params["id"], user)
+    row = await owned("v_collections", request.path_params["id"], user)
     if request.method == "DELETE":
-        await db.delete("collections", {"id": row["id"]})
+        await db.delete("v_collections", {"id": row["id"]})
         return {"ok": True}
     token = None if row["share_token"] else secrets.token_urlsafe(24)
-    await db.update("collections", {"id": row["id"]}, {"share_token": token})
+    await db.update("v_collections", {"id": row["id"]}, {"share_token": token})
     return {"share_token": token}
 
 
 @endpoint()
 async def bookmarks(request, user):
     if request.method == "GET":
-        return await db.select("bookmarks", {"user_id": user["id"]}, order="-created_at")
+        return await db.select("v_bookmarks", {"user_id": user["id"]}, order="-created_at")
     data = await body(request)
     kind = data.get("kind", "note")
     if kind not in ("answer", "source", "note"):
@@ -124,16 +124,16 @@ async def bookmarks(request, user):
         raise ApiError(400, "Links must start with http or https")
     collection_id = None
     if data.get("collection_id"):
-        collection_id = (await owned("collections", valid_uuid(data["collection_id"]), user))["id"]
-    return await db.insert("bookmarks", {"user_id": user["id"], "collection_id": collection_id, "kind": kind,
+        collection_id = (await owned("v_collections", valid_uuid(data["collection_id"]), user))["id"]
+    return await db.insert("v_bookmarks", {"user_id": user["id"], "collection_id": collection_id, "kind": kind,
                                          "title": text(data, "title", 200), "url": url,
                                          "content": text(data, "content", 50000, required=False)})
 
 
 @endpoint()
 async def bookmark(request, user):
-    await owned("bookmarks", request.path_params["id"], user)
-    await db.delete("bookmarks", {"id": request.path_params["id"]})
+    await owned("v_bookmarks", request.path_params["id"], user)
+    await db.delete("v_bookmarks", {"id": request.path_params["id"]})
     return {"ok": True}
 
 
@@ -169,10 +169,10 @@ async def preferences(request, user):
         if "memory_enabled" in data:
             patch["memory_enabled"] = bool(data["memory_enabled"])
         if "display_name" in data:
-            await db.update("profiles", {"id": user["id"]}, {"display_name": text(data, "display_name", 80, False)})
+            await db.update("v_profiles", {"id": user["id"]}, {"display_name": text(data, "display_name", 80, False)})
         if patch:
-            await db.update("user_preferences", {"user_id": user["id"]}, patch)
-    return await db.one("user_preferences", {"user_id": user["id"]})
+            await db.update("v_user_preferences", {"user_id": user["id"]}, patch)
+    return await db.one("v_user_preferences", {"user_id": user["id"]})
 
 
 @endpoint()
@@ -181,29 +181,29 @@ async def me(request, user):
     if request.method == "DELETE":
         if (await body(request)).get("confirm") != user["email"]:
             raise ApiError(400, "Type your email address to confirm deletion")
-        paths = [d["storage_path"] for d in await db.select("documents", uid, limit=10000) if d["storage_path"]]
+        paths = [d["storage_path"] for d in await db.select("v_documents", uid, limit=10000) if d["storage_path"]]
         await db.remove_files(paths)
         await db.delete_auth_user(user["id"])  # cascades to every table
         return {"ok": True}
-    usage = await db.select("model_usage", uid, order="-created_at", limit=500)
+    usage = await db.select("v_model_usage", uid, order="-created_at", limit=500)
     by_model = {}
     for row in usage:
         by_model[row["model_id"]] = by_model.get(row["model_id"], 0) + 1
-    return {"profile": user, "model_usage": by_model,
-            "recent": await db.select("conversations", uid, order="-updated_at", limit=6),
-            "research": await db.select("research_jobs", uid, order="-created_at", limit=5,
+    return {"profile": user, "v_model_usage": by_model,
+            "recent": await db.select("v_conversations", uid, order="-updated_at", limit=6),
+            "research": await db.select("v_research_jobs", uid, order="-created_at", limit=5,
                                         columns="id,question,status"),
-            "transactions": await db.select("credit_transactions", uid, order="-created_at", limit=30),
-            "subscription": await db.one("subscriptions", uid),
-            "notifications": await db.select("notifications", {"user_id": None}, order="-created_at", limit=5)}
+            "transactions": await db.select("v_credit_transactions", uid, order="-created_at", limit=30),
+            "subscription": await db.one("v_subscriptions", uid),
+            "v_notifications": await db.select("v_notifications", {"user_id": None}, order="-created_at", limit=5)}
 
 
 @endpoint(auth="optional")
 async def models(request, user):
     usable, _ = await engine.registry()
-    return {"models": [{k: m[k] for k in ("id", "provider", "tier", "capabilities")}
+    return {"v_models": [{k: m[k] for k in ("id", "provider", "tier", "capabilities")}
                        for m in usable if m["enabled"]] if user else [],
-            "configured": {"models": bool(usable), "search": bool(env("TAVILY_API_KEY")),
+            "configured": {"v_models": bool(usable), "search": bool(env("TAVILY_API_KEY")),
                            "payments": bool(env("PAYSTACK_SECRET_KEY"))}}
 
 
@@ -211,8 +211,8 @@ async def models(request, user):
 async def graph(request, user):
     uid = user["id"]
     if request.method == "POST":
-        conversation = await owned("conversations", valid_uuid(text(await body(request), "conversation_id", 40)), user)
-        messages = await db.select("messages", {"conversation_id": conversation["id"], "role": "assistant"})
+        conversation = await owned("v_conversations", valid_uuid(text(await body(request), "conversation_id", 40)), user)
+        messages = await db.select("v_messages", {"conversation_id": conversation["id"], "role": "assistant"})
         await charge(user, 2, "knowledge graph")
         try:
             triples = await engine.extract_graph(uid, "\n".join(m["content"] for m in messages))
@@ -220,12 +220,12 @@ async def graph(request, user):
             await refund(uid, 2, "knowledge graph")
             raise
         if triples:
-            await db.insert("kg_relations", [{"user_id": uid, **t} for t in
+            await db.insert("v_kg_relations", [{"user_id": uid, **t} for t in
                             {tuple(t.values()): t for t in triples}.values()], upsert=True,
                             on_conflict="user_id,subject,relation,object")
     if request.method == "DELETE":
-        await db.delete("kg_relations", {"user_id": uid})
-    return await db.select("kg_relations", {"user_id": uid}, order="subject", limit=500)
+        await db.delete("v_kg_relations", {"user_id": uid})
+    return await db.select("v_kg_relations", {"user_id": uid}, order="subject", limit=500)
 
 
 # ---- billing (Paystack). Prices live in your Paystack plans, never in this code. ----
@@ -274,7 +274,7 @@ async def paystack_webhook(request, user):
     email = (data.get("customer") or {}).get("email", "")
     metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
     target = {"id": metadata["user_id"]} if metadata.get("user_id") else {"email": email.lower()}
-    profile = await db.one("profiles", target) if target.get("id") or email else None
+    profile = await db.one("v_profiles", target) if target.get("id") or email else None
     if not (plan and profile):
         return {"ok": True, "ignored": True}
     sub = {"user_id": profile["id"], "plan": plan, "provider": "paystack"}
@@ -283,11 +283,11 @@ async def paystack_webhook(request, user):
         if not reference:
             return {"ok": True, "ignored": True}
         # One database transaction, so a payment can never be recorded without the plan being granted.
-        if not await db.rpc("apply_payment", {"p_user": profile["id"], "p_plan": plan, "p_reference": reference}):
+        if not await db.rpc("v_apply_payment", {"p_user": profile["id"], "p_plan": plan, "p_reference": reference}):
             return {"ok": True, "duplicate": True}
     elif event.get("event") == "subscription.disable" and profile["plan"] == plan:
-        await db.update("profiles", {"id": profile["id"]}, {"plan": "free"})
-        await db.insert("subscriptions", {**sub, "status": "cancelled"}, upsert=True)
+        await db.update("v_profiles", {"id": profile["id"]}, {"plan": "free"})
+        await db.insert("v_subscriptions", {**sub, "status": "cancelled"}, upsert=True)
     return {"ok": True}
 
 
@@ -296,19 +296,19 @@ async def paystack_webhook(request, user):
 async def api_keys(request, user):
     if request.method == "POST":
         name = text(await body(request), "name", 80)
-        if len(await db.select("api_keys", {"user_id": user["id"]})) >= 5:
+        if len(await db.select("v_api_keys", {"user_id": user["id"]})) >= 5:
             raise ApiError(400, "Delete a key before creating another")
         key = "vsn_" + secrets.token_urlsafe(32)
-        await db.insert("api_keys", {"user_id": user["id"], "name": name, "prefix": key[:10],
+        await db.insert("v_api_keys", {"user_id": user["id"], "name": name, "prefix": key[:10],
                                      "key_hash": hashlib.sha256(key.encode()).hexdigest()})
         return {"key": key, "note": "Copy it now. It is not shown again."}
-    return await db.select("api_keys", {"user_id": user["id"]}, columns="id,name,prefix,created_at")
+    return await db.select("v_api_keys", {"user_id": user["id"]}, columns="id,name,prefix,created_at")
 
 
 @endpoint(plan="enterprise", feature="api")
 async def api_key(request, user):
-    await owned("api_keys", request.path_params["id"], user)
-    await db.delete("api_keys", {"id": request.path_params["id"]})
+    await owned("v_api_keys", request.path_params["id"], user)
+    await db.delete("v_api_keys", {"id": request.path_params["id"]})
     return {"ok": True}
 
 
