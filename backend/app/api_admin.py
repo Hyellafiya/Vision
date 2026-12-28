@@ -9,17 +9,17 @@ from .store import db
 
 
 async def audit(admin, action, detail):
-    await db.insert("admin_audit_logs", {"admin_id": admin["id"], "action": action, "detail": detail})
+    await db.insert("v_admin_audit_logs", {"admin_id": admin["id"], "action": action, "detail": detail})
 
 
 @endpoint(auth="admin")
 async def analytics(request, user):
     """Computed from stored rows only. Revenue is not shown: read it from the payment provider."""
     since = ("gte", (engine.now() - timedelta(days=30)).isoformat().replace("+00:00", "Z"))
-    usage = await db.select("model_usage", {"created_at": since}, limit=10000)
-    logs = await db.select("routing_logs", {"created_at": since}, order="-created_at", limit=10000)
-    jobs = await db.select("research_jobs", {"created_at": since}, limit=10000)
-    profiles = await db.select("profiles", limit=10000)
+    usage = await db.select("v_model_usage", {"created_at": since}, limit=10000)
+    logs = await db.select("v_routing_logs", {"created_at": since}, order="-created_at", limit=10000)
+    jobs = await db.select("v_research_jobs", {"created_at": since}, limit=10000)
+    profiles = await db.select("v_profiles", limit=10000)
     cost_by_user, models, purposes = {}, {}, {}
     for row in usage:
         cost = float(row["cost_usd"] or 0)
@@ -64,12 +64,12 @@ async def admin_models(request, user):
                       for k in ("input_cost", "output_cost")}}
         except (TypeError, ValueError) as exc:
             raise ApiError(400, "Numbers were expected for context, priority and cost") from exc
-        await db.insert("models", row, upsert=True)
+        await db.insert("v_models", row, upsert=True)
         await audit(user, "model.save", row)
     usable, _ = await engine.registry()
-    saved = {m["id"]: m for m in await db.select("models")}
-    return {"models": list(({m["id"]: m for m in usable} | saved).values()),
-            "providers": [{"id": p, "key_set": bool(provider_key(p))} for p in PROVIDERS],
+    saved = {m["id"]: m for m in await db.select("v_models")}
+    return {"v_models": list(({m["id"]: m for m in usable} | saved).values()),
+            "v_providers": [{"id": p, "key_set": bool(provider_key(p))} for p in PROVIDERS],
             "health": health.snapshot()}
 
 
@@ -80,7 +80,7 @@ async def admin_provider(request, user):
     if name not in PROVIDERS:
         raise ApiError(400, "Unknown provider")
     row = {"id": name, "enabled": bool(data.get("enabled", True)), "priority": int(data.get("priority") or 0)}
-    await db.insert("providers", row, upsert=True)
+    await db.insert("v_providers", row, upsert=True)
     await audit(user, "provider.save", row)
     return row
 
@@ -99,9 +99,9 @@ async def admin_users(request, user):
             raise ApiError(400, "You cannot remove your own access")
         if not patch:
             raise ApiError(400, "Nothing to change")
-        await db.update("profiles", {"id": target}, patch)
+        await db.update("v_profiles", {"id": target}, patch)
         await audit(user, "user.update", {"id": target, **patch})
-    return await db.select("profiles", order="-created_at", limit=200)
+    return await db.select("v_profiles", order="-created_at", limit=200)
 
 
 @endpoint(auth="admin")
@@ -111,14 +111,14 @@ async def admin_settings(request, user):
         key, value = text(data, "key", 40), data.get("value")
         if key not in ("plan_credits", "features", "limits") or not isinstance(value, dict):
             raise ApiError(400, "Unknown setting")
-        await db.insert("system_settings", {"key": key, "value": value}, upsert=True)
+        await db.insert("v_system_settings", {"key": key, "value": value}, upsert=True)
         await audit(user, "setting.save", {"key": key, "value": value})
-    return await db.select("system_settings")
+    return await db.select("v_system_settings")
 
 
 @endpoint(auth="admin")
 async def announce(request, user):
     message = text(await body(request), "message", 500)
-    await db.insert("notifications", {"message": message})
+    await db.insert("v_notifications", {"message": message})
     await audit(user, "announce", {"message": message})
     return {"ok": True}
