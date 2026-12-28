@@ -1,0 +1,36 @@
+name: Replace repository from uploaded vision.zip
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/replace-from-vision-zip.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  replace:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Replace all tracked project files with the ZIP contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f vision.zip
+          mkdir -p /tmp/vision-upload
+          unzip -q vision.zip -d /tmp/vision-upload
+          source_dir="/tmp/vision-upload/vision"
+          test -d "$source_dir"
+          test -f "$source_dir/README.md"
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf -- {} +
+          cp -a "$source_dir"/. .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Replace Vision repository with uploaded ZIP"
+          git push
