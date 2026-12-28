@@ -7,13 +7,13 @@ MODES = {  # mode -> (task, needs web search, credit cost)
     "coding": ("code", False, 3), "writing": ("writing", False, 2),
     "data": ("data", False, 3), "learning": ("explain", True, 2),
     "translation": ("translation", False, 1), "summarize": ("summarize", False, 1),
-    "documents": ("documents", False, 2),
+    "v_documents": ("v_documents", False, 2),
 }
 NEEDS = {  # task -> (required capability, preferred tier)
     "research": ("chat", "fast"), "reasoning": ("reasoning", "smart"), "code": ("code", "smart"),
     "writing": ("writing", "smart"), "data": ("code", "smart"), "explain": ("chat", "fast"),
     "translation": ("translation", "fast"), "summarize": ("summarize", "fast"),
-    "documents": ("chat", "smart"), "vision": ("vision", "smart"),
+    "v_documents": ("chat", "smart"), "vision": ("vision", "smart"),
 }
 PATTERNS = [
     ("code", r"```|\b(debug|refactor|traceback|stack trace|typescript|javascript|python|sql|regex|compile error|function that)\b"),
