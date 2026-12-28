@@ -36,7 +36,7 @@ def _request(model, messages, max_tokens):
                     media, data = url[5:].split(";base64,")
                     content.append({"type": "image", "source": {"type": "base64", "media_type": media, "data": data}})
             turns.append({"role": m["role"], "content": content})
-        body = {"model": model["model"], "messages": turns, "max_tokens": max_tokens, "stream": True}
+        body = {"model": model["model"], "v_messages": turns, "max_tokens": max_tokens, "stream": True}
         if system:
             body["system"] = system
         headers = {"x-api-key": provider_key(provider), "anthropic-version": "2023-06-01"}
@@ -48,7 +48,7 @@ def _request(model, messages, max_tokens):
             content = [{"type": "text", "text": content}] + [
                 {"type": "image_url", "image_url": {"url": u}} for u in m["images"]]
         turns.append({"role": m["role"], "content": content})
-    body = {"model": model["model"], "messages": turns, "stream": True}
+    body = {"model": model["model"], "v_messages": turns, "stream": True}
     body["max_completion_tokens" if provider == "openai" else "max_tokens"] = max_tokens
     if provider in ("openai", "openrouter"):
         body["stream_options"] = {"include_usage": True}
