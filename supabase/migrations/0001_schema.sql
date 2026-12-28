@@ -1,7 +1,7 @@
 -- Vision by AIOWtech: core schema
 create extension if not exists pgcrypto;
 
-create table profiles (
+create table v_profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   email text not null,
   display_name text not null default '',
@@ -14,8 +14,8 @@ create table profiles (
   created_at timestamptz not null default now()
 );
 
-create table user_preferences (
-  user_id uuid primary key references profiles(id) on delete cascade,
+create table v_user_preferences (
+  user_id uuid primary key references v_profiles(id) on delete cascade,
   response_style text not null default '',
   language text not null default '',
   default_mode text not null default 'quick',
@@ -26,14 +26,14 @@ create table user_preferences (
   updated_at timestamptz not null default now()
 );
 
-create table providers (
+create table v_providers (
   id text primary key,
   enabled boolean not null default true,
   priority int not null default 0,
   updated_at timestamptz not null default now()
 );
 
-create table models (
+create table v_models (
   id text primary key,                       -- "provider:model-name"
   provider text not null,
   model text not null,
@@ -47,33 +47,33 @@ create table models (
   created_at timestamptz not null default now()
 );
 
-create table conversations (
+create table v_conversations (
   id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references profiles(id) on delete cascade,
+  user_id uuid not null references v_profiles(id) on delete cascade,
   title text not null,
   mode text not null default 'quick',
   share_token text unique,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
-create index on conversations (user_id, updated_at desc);
+create index on v_conversations (user_id, updated_at desc);
 
-create table messages (
+create table v_messages (
   id uuid primary key default gen_random_uuid(),
-  conversation_id uuid not null references conversations(id) on delete cascade,
-  user_id uuid not null references profiles(id) on delete cascade,
+  conversation_id uuid not null references v_conversations(id) on delete cascade,
+  user_id uuid not null references v_profiles(id) on delete cascade,
   role text not null check (role in ('user','assistant')),
   content text not null,
   model_id text,
   related jsonb not null default '[]',
   created_at timestamptz not null default now()
 );
-create index on messages (conversation_id, created_at);
+create index on v_messages (conversation_id, created_at);
 
-create table sources (
+create table v_sources (
   id uuid primary key default gen_random_uuid(),
-  message_id uuid not null references messages(id) on delete cascade,
-  user_id uuid not null references profiles(id) on delete cascade,
+  message_id uuid not null references v_messages(id) on delete cascade,
+  user_id uuid not null references v_profiles(id) on delete cascade,
   n int not null,
   title text not null,
   url text not null,
@@ -82,9 +82,9 @@ create table sources (
   unique (message_id, n)
 );
 
-create table documents (
+create table v_documents (
   id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references profiles(id) on delete cascade,
+  user_id uuid not null references v_profiles(id) on delete cascade,
   name text not null,
   kind text not null,
   size int not null check (size >= 0),
@@ -92,11 +92,11 @@ create table documents (
   text_content text not null default '',
   created_at timestamptz not null default now()
 );
-create index on documents (user_id, created_at desc);
+create index on v_documents (user_id, created_at desc);
 
-create table research_jobs (
+create table v_research_jobs (
   id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references profiles(id) on delete cascade,
+  user_id uuid not null references v_profiles(id) on delete cascade,
   kind text not null default 'research' check (kind in ('research','agent')),
   question text not null,
   status text not null default 'queued' check (status in ('queued','running','done','failed')),
@@ -109,22 +109,22 @@ create table research_jobs (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
-create index on research_jobs (status, created_at);
-create index on research_jobs (user_id, created_at desc);
+create index on v_research_jobs (status, created_at);
+create index on v_research_jobs (user_id, created_at desc);
 
-create table research_sources (
+create table v_research_sources (
   id uuid primary key default gen_random_uuid(),
-  job_id uuid not null references research_jobs(id) on delete cascade,
-  user_id uuid not null references profiles(id) on delete cascade,
+  job_id uuid not null references v_research_jobs(id) on delete cascade,
+  user_id uuid not null references v_profiles(id) on delete cascade,
   n int not null, title text not null, url text not null,
   snippet text not null default '', published text,
   unique (job_id, n)
 );
 
-create table agent_tasks (
+create table v_agent_tasks (
   id uuid primary key default gen_random_uuid(),
-  job_id uuid not null references research_jobs(id) on delete cascade,
-  user_id uuid not null references profiles(id) on delete cascade,
+  job_id uuid not null references v_research_jobs(id) on delete cascade,
+  user_id uuid not null references v_profiles(id) on delete cascade,
   n int not null,
   agent text not null,
   instruction text not null,
@@ -132,29 +132,29 @@ create table agent_tasks (
   output text not null default ''
 );
 
-create table collections (
+create table v_collections (
   id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references profiles(id) on delete cascade,
+  user_id uuid not null references v_profiles(id) on delete cascade,
   name text not null,
   share_token text unique,
   created_at timestamptz not null default now()
 );
 
-create table bookmarks (
+create table v_bookmarks (
   id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references profiles(id) on delete cascade,
-  collection_id uuid references collections(id) on delete cascade,
+  user_id uuid not null references v_profiles(id) on delete cascade,
+  collection_id uuid references v_collections(id) on delete cascade,
   kind text not null check (kind in ('answer','source','note')),
   title text not null,
   content text not null default '',
   url text,
   created_at timestamptz not null default now()
 );
-create index on bookmarks (user_id, collection_id);
+create index on v_bookmarks (user_id, collection_id);
 
-create table model_comparisons (
+create table v_model_comparisons (
   id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references profiles(id) on delete cascade,
+  user_id uuid not null references v_profiles(id) on delete cascade,
   kind text not null default 'compare' check (kind in ('compare','council')),
   question text not null,
   results jsonb not null default '[]',
@@ -163,19 +163,19 @@ create table model_comparisons (
   created_at timestamptz not null default now()
 );
 
-create table routing_logs (
+create table v_routing_logs (
   id uuid primary key default gen_random_uuid(),
-  user_id uuid references profiles(id) on delete set null,
+  user_id uuid references v_profiles(id) on delete set null,
   task text not null, complexity text not null,
   chosen_model text, attempted jsonb not null default '[]',
   success boolean not null, latency_ms int,
   created_at timestamptz not null default now()
 );
-create index on routing_logs (created_at desc);
+create index on v_routing_logs (created_at desc);
 
-create table model_usage (
+create table v_model_usage (
   id uuid primary key default gen_random_uuid(),
-  user_id uuid references profiles(id) on delete set null,
+  user_id uuid references v_profiles(id) on delete set null,
   model_id text not null,
   purpose text not null,
   input_tokens int not null, output_tokens int not null,
@@ -184,10 +184,10 @@ create table model_usage (
   latency_ms int not null,
   created_at timestamptz not null default now()
 );
-create index on model_usage (user_id, created_at desc);
+create index on v_model_usage (user_id, created_at desc);
 
-create table subscriptions (
-  user_id uuid primary key references profiles(id) on delete cascade,
+create table v_subscriptions (
+  user_id uuid primary key references v_profiles(id) on delete cascade,
   plan text not null,
   status text not null check (status in ('active','cancelled')),
   provider text not null,
@@ -195,55 +195,55 @@ create table subscriptions (
   updated_at timestamptz not null default now()
 );
 
-create table credit_transactions (
+create table v_credit_transactions (
   id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references profiles(id) on delete cascade,
+  user_id uuid not null references v_profiles(id) on delete cascade,
   amount int not null,
   reason text not null,
   reference text unique,
   created_at timestamptz not null default now()
 );
-create index on credit_transactions (user_id, created_at desc);
+create index on v_credit_transactions (user_id, created_at desc);
 
-create table system_settings (
+create table v_system_settings (
   key text primary key,
   value jsonb not null,
   updated_at timestamptz not null default now()
 );
 
-create table notifications (
+create table v_notifications (
   id uuid primary key default gen_random_uuid(),
-  user_id uuid references profiles(id) on delete cascade,  -- null = announcement
+  user_id uuid references v_profiles(id) on delete cascade,  -- null = announcement
   message text not null,
   created_at timestamptz not null default now()
 );
 
-create table admin_audit_logs (
+create table v_admin_audit_logs (
   id uuid primary key default gen_random_uuid(),
-  admin_id uuid references profiles(id) on delete set null,
+  admin_id uuid references v_profiles(id) on delete set null,
   action text not null,
   detail jsonb not null default '{}',
   created_at timestamptz not null default now()
 );
 
-create table api_keys (
+create table v_api_keys (
   id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references profiles(id) on delete cascade,
+  user_id uuid not null references v_profiles(id) on delete cascade,
   name text not null,
   key_hash text not null unique,
   prefix text not null,
   created_at timestamptz not null default now()
 );
 
-create table kg_relations (
+create table v_kg_relations (
   id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references profiles(id) on delete cascade,
+  user_id uuid not null references v_profiles(id) on delete cascade,
   subject text not null, relation text not null, object text not null,
   created_at timestamptz not null default now(),
   unique (user_id, subject, relation, object)
 );
 
-insert into system_settings (key, value) values
+insert into v_system_settings (key, value) values
  ('plan_credits', '{"free":50,"pro":1000,"premium":5000,"enterprise":20000}'),
  ('features', '{"council":true,"compare":true,"research":true,"agents":true,"news":true,"api":true}'),
  ('limits', '{"requests_per_minute":80,"guest_per_hour":5,"daily_spend_usd":null}');
