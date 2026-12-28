@@ -14,7 +14,7 @@ from .store import StoreError, db
 async def attachments(user, ids, query):
     context, images = [], []
     for doc_id in ids:
-        doc = await owned("documents", doc_id, user)
+        doc = await owned("v_documents", doc_id, user)
         if doc["kind"] == "image":
             images.append(doc["text_content"])  # stored as a data URL
             continue
@@ -48,13 +48,13 @@ async def chat(request, user):
         limits = await engine.setting("limits", {})
         throttle("guest:" + client_ip(request), int(limits.get("guest_per_hour", 5)), 3600)
     else:
-        prefs = await db.one("user_preferences", {"user_id": user["id"]}) or {}
+        prefs = await db.one("v_user_preferences", {"user_id": user["id"]}) or {}
         context, images = await attachments(user, doc_ids, query)
         if data.get("conversation_id"):
-            conversation = await owned("conversations", valid_uuid(data["conversation_id"]), user)
-            history = await db.select("messages", {"conversation_id": conversation["id"]}, order="created_at")
+            conversation = await owned("v_conversations", valid_uuid(data["conversation_id"]), user)
+            history = await db.select("v_messages", {"conversation_id": conversation["id"]}, order="created_at")
         if data.get("research_id"):
-            job = await owned("research_jobs", valid_uuid(data["research_id"]), user)
+            job = await owned("v_research_jobs", valid_uuid(data["research_id"]), user)
             context.append(("research report", job["report"]))
     cost = MODES[mode][2]
     if user:
@@ -88,49 +88,49 @@ async def chat(request, user):
 async def save_turn(user, conversation, query, mode, final):
     uid = user["id"]
     if not conversation:
-        conversation = await db.insert("conversations", {"user_id": uid, "title": query[:120], "mode": mode})
+        conversation = await db.insert("v_conversations", {"user_id": uid, "title": query[:120], "mode": mode})
     else:
-        await db.update("conversations", {"id": conversation["id"]}, {"updated_at": engine.now().isoformat()})
+        await db.update("v_conversations", {"id": conversation["id"]}, {"updated_at": engine.now().isoformat()})
     base = {"conversation_id": conversation["id"], "user_id": uid}
-    await db.insert("messages", {**base, "role": "user", "content": query})
-    message = await db.insert("messages", {**base, "role": "assistant", "content": final["content"],
+    await db.insert("v_messages", {**base, "role": "user", "content": query})
+    message = await db.insert("v_messages", {**base, "role": "assistant", "content": final["content"],
                                            "model_id": final["model_id"], "related": final["related"]})
-    if final["sources"]:
-        await db.insert("sources", [{"message_id": message["id"], "user_id": uid,
+    if final["v_sources"]:
+        await db.insert("v_sources", [{"message_id": message["id"], "user_id": uid,
                                      **{k: s[k] for k in ("n", "title", "url", "snippet", "published")}}
-                                    for s in final["sources"]])
+                                    for s in final["v_sources"]])
     return {"conversation_id": conversation["id"], "message_id": message["id"]}
 
 
 async def thread(conversation):
-    messages = await db.select("messages", {"conversation_id": conversation["id"]}, order="created_at")
+    messages = await db.select("v_messages", {"conversation_id": conversation["id"]}, order="created_at")
     ids = [m["id"] for m in messages]
-    sources = await db.select("sources", {"message_id": ("in", ids)}, order="n", limit=1000) if ids else []
+    sources = await db.select("v_sources", {"message_id": ("in", ids)}, order="n", limit=1000) if ids else []
     for m in messages:
-        m["sources"] = [s for s in sources if s["message_id"] == m["id"]]
+        m["v_sources"] = [s for s in sources if s["message_id"] == m["id"]]
         m.pop("user_id", None)
-        for s in m["sources"]:
+        for s in m["v_sources"]:
             s.pop("user_id", None)
     return {"id": conversation["id"], "title": conversation["title"], "mode": conversation["mode"],
-            "messages": messages}
+            "v_messages": messages}
 
 
 @endpoint()
 async def conversations(request, user):
-    rows = await db.select("conversations", {"user_id": user["id"]}, order="-updated_at")
+    rows = await db.select("v_conversations", {"user_id": user["id"]}, order="-updated_at")
     needle = request.query_params.get("q", "").lower()
     return [r for r in rows if needle in r["title"].lower()]
 
 
 @endpoint()
 async def conversation(request, user):
-    row = await owned("conversations", request.path_params["id"], user)
+    row = await owned("v_conversations", request.path_params["id"], user)
     if request.method == "DELETE":
-        await db.delete("conversations", {"id": row["id"]})
+        await db.delete("v_conversations", {"id": row["id"]})
         return {"ok": True}
     if request.method == "POST":  # toggle sharing
         token = None if row["share_token"] else secrets.token_urlsafe(24)
-        await db.update("conversations", {"id": row["id"]}, {"share_token": token})
+        await db.update("v_conversations", {"id": row["id"]}, {"share_token": token})
         return {"share_token": token}
     return {**await thread(row), "share_token": row["share_token"]}
 
@@ -139,13 +139,13 @@ async def conversation(request, user):
 async def shared(request, user):
     throttle("share:" + client_ip(request), 60, 60)
     token = request.path_params["token"]
-    row = await db.one("conversations", {"share_token": token})
+    row = await db.one("v_conversations", {"share_token": token})
     if row:
         return {"type": "conversation", **await thread(row)}
-    collection = await db.one("collections", {"share_token": token})
+    collection = await db.one("v_collections", {"share_token": token})
     if not collection:
         raise ApiError(404, "This link is no longer shared")
-    items = await db.select("bookmarks", {"collection_id": collection["id"]}, order="created_at")
+    items = await db.select("v_bookmarks", {"collection_id": collection["id"]}, order="created_at")
     return {"type": "collection", "title": collection["name"],
             "items": [{k: i[k] for k in ("kind", "title", "content", "url")} for i in items]}
 
@@ -161,7 +161,7 @@ async def chosen_models(data):
 @endpoint(feature="compare", plan="premium")
 async def compare(request, user):
     if request.method == "GET":
-        return await db.select("model_comparisons", {"user_id": user["id"]}, order="-created_at", limit=50)
+        return await db.select("v_model_comparisons", {"user_id": user["id"]}, order="-created_at", limit=50)
     data = await body(request)
     question = text(data, "question")
     ids = await chosen_models(data)
@@ -170,17 +170,17 @@ async def compare(request, user):
     results, synthesis = await engine.compare(user["id"], question, ids, bool(data.get("synthesise")))
     if not any("text" in r for r in results):
         await refund(user["id"], cost, "compare")
-    return await db.insert("model_comparisons", {"user_id": user["id"], "question": question,
+    return await db.insert("v_model_comparisons", {"user_id": user["id"], "question": question,
                                                  "results": results, "synthesis": synthesis})
 
 
 @endpoint(feature="compare", plan="premium")
 async def prefer(request, user):
-    row = await owned("model_comparisons", request.path_params["id"], user)
+    row = await owned("v_model_comparisons", request.path_params["id"], user)
     model_id = text(await body(request), "model_id", 200)
     if model_id not in [r["model_id"] for r in row["results"]]:
         raise ApiError(400, "That model was not part of this comparison")
-    await db.update("model_comparisons", {"id": row["id"]}, {"preferred_model": model_id})
+    await db.update("v_model_comparisons", {"id": row["id"]}, {"preferred_model": model_id})
     return {"ok": True}
 
 
@@ -195,16 +195,16 @@ async def council(request, user):
     except Exception:
         await refund(user["id"], 12, "council")
         raise
-    row = await db.insert("model_comparisons", {"user_id": user["id"], "kind": "council", "question": question,
+    row = await db.insert("v_model_comparisons", {"user_id": user["id"], "kind": "council", "question": question,
                                                 "results": results, "synthesis": synthesis})
-    return {**row, "sources": sources}
+    return {**row, "v_sources": sources}
 
 
 @endpoint()
 async def jobs(request, user):
     if request.method == "GET":
         kind = request.query_params.get("kind", "research")
-        return await db.select("research_jobs", {"user_id": user["id"], "kind": kind}, order="-created_at",
+        return await db.select("v_research_jobs", {"user_id": user["id"], "kind": kind}, order="-created_at",
                                columns="id,kind,question,status,progress,stage,created_at")
     data = await body(request)
     question, kind = text(data, "question", 2000), data.get("kind", "research")
@@ -213,24 +213,24 @@ async def jobs(request, user):
     flag = "research" if kind == "research" else "agents"
     if not (await engine.setting("features", {})).get(flag, True):
         raise ApiError(403, "This feature is currently turned off")
-    active = await db.select("research_jobs", {"user_id": user["id"], "status": ("in", ["queued", "running"])})
+    active = await db.select("v_research_jobs", {"user_id": user["id"], "status": ("in", ["queued", "running"])})
     if len(active) >= 2:
         raise ApiError(429, "Wait for your current jobs to finish")
     cost = 10 if kind == "research" else 15
     await charge(user, cost, kind)
-    return await db.insert("research_jobs", {"user_id": user["id"], "kind": kind, "question": question,
+    return await db.insert("v_research_jobs", {"user_id": user["id"], "kind": kind, "question": question,
                                              "cost_credits": cost})
 
 
 @endpoint()
 async def job(request, user):
-    row = await owned("research_jobs", request.path_params["id"], user)
+    row = await owned("v_research_jobs", request.path_params["id"], user)
     scope = {"job_id": row["id"]}
     if request.method == "DELETE":
-        await db.delete("research_jobs", {"id": row["id"]})
+        await db.delete("v_research_jobs", {"id": row["id"]})
         return {"ok": True}
-    return {**row, "sources": await db.select("research_sources", scope, order="n"),
-            "tasks": await db.select("agent_tasks", scope, order="n")}
+    return {**row, "v_sources": await db.select("v_research_sources", scope, order="n"),
+            "tasks": await db.select("v_agent_tasks", scope, order="n")}
 
 
 @endpoint()
@@ -238,14 +238,14 @@ async def export(request, user):
     """Download a research report or a conversation as PDF or DOCX."""
     kind, row_id = request.path_params["kind"], request.path_params["id"]
     if kind == "research":
-        row = await owned("research_jobs", row_id, user)
+        row = await owned("v_research_jobs", row_id, user)
         title, markdown = row["question"], row["report"]
     elif kind == "conversation":
-        data = await thread(await owned("conversations", row_id, user))
+        data = await thread(await owned("v_conversations", row_id, user))
         title = data["title"]
         markdown = "\n\n".join(
             f"## {'Question' if m['role'] == 'user' else 'Answer'}\n{m['content']}\n" +
-            "\n".join(f"- [{s['n']}] {s['url']}" for s in m["sources"]) for m in data["messages"])
+            "\n".join(f"- [{s['n']}] {s['url']}" for s in m["v_sources"]) for m in data["v_messages"])
     else:
         raise ApiError(404, "Not found")
     fmt = request.path_params["format"]
