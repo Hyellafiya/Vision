@@ -29,16 +29,16 @@ def now():
 async def registry():
     """Environment models, overridden or extended by rows managed in the admin dashboard."""
     models = {m["id"]: m for m in env_models()}
-    for row in await db.select("models"):
+    for row in await db.select("v_models"):
         models[row["id"]] = row
-    providers = {p["id"]: p for p in await db.select("providers")}
+    providers = {p["id"]: p for p in await db.select("v_providers")}
     usable = [m for m in models.values()
               if provider_key(m["provider"]) and providers.get(m["provider"], {}).get("enabled", True)]
     return usable, {k: v["priority"] for k, v in providers.items()}
 
 
 async def setting(key, default=None):
-    row = await db.one("system_settings", {"key": key})
+    row = await db.one("v_system_settings", {"key": key})
     return row["value"] if row else default
 
 
@@ -50,7 +50,7 @@ async def spend_allowed(user):
     for limit, scope in zip(limits, ({"user_id": user["id"]} if user else {}, {})):
         if limit is None:
             continue
-        rows = await db.select("model_usage", {**scope, "created_at": since}, limit=10000)
+        rows = await db.select("v_model_usage", {**scope, "created_at": since}, limit=10000)
         if sum(float(r["cost_usd"] or 0) for r in rows) >= float(limit):
             return False
     return True
@@ -58,12 +58,12 @@ async def spend_allowed(user):
 
 async def record(user_id, task, complexity, result, ok, purpose):
     model = result.get("model")
-    await db.insert("routing_logs", {
+    await db.insert("v_routing_logs", {
         "user_id": user_id, "task": task, "complexity": complexity, "success": ok,
         "chosen_model": model["id"] if model else None, "attempted": result.get("attempted", []),
         "latency_ms": result.get("latency_ms")})
     if ok:
-        await db.insert("model_usage", {
+        await db.insert("v_model_usage", {
             "user_id": user_id, "model_id": model["id"], "purpose": purpose,
             **{k: result[k] for k in ("input_tokens", "output_tokens", "estimated", "cost_usd", "latency_ms")}})
 
@@ -141,7 +141,7 @@ async def answer(user, query, mode="quick", history=(), model_id=None, filters=N
         system.append("Cite sources inline as [n] using only the numbers provided. Label your own inference "
                       "as analysis. If the sources do not answer the question, say so.")
         blocks.append(source_block(sources))
-        yield "sources", {"sources": sources, "images": pictures}
+        yield "v_sources", {"v_sources": sources, "images": pictures}
     else:
         system.append("You have no web sources. Do not cite or claim to have consulted any.")
     blocks += [web.untrusted(name, text[:40_000]) for name, text in context]
@@ -159,7 +159,7 @@ async def answer(user, query, mode="quick", history=(), model_id=None, filters=N
             yield "model", {"task": task, "id": result["attempted"][-1]}
         yield "delta", {"text": piece}
     text = clean_citations(result["text"], len(sources))
-    yield "final", {"content": text, "sources": sources, "model_id": result["model"]["id"],
+    yield "final", {"content": text, "v_sources": sources, "model_id": result["model"]["id"],
                     "latency_ms": result["latency_ms"], "cost_usd": result["cost_usd"]}
 
 
@@ -235,7 +235,7 @@ async def plan_list(user_id, prompt, default):
 async def run_research(job, update):
     """Plan, search each subtopic, then write a cited report."""
     uid, question = job["user_id"], job["question"]
-    prefs = await db.one("user_preferences", {"user_id": uid}) or {}
+    prefs = await db.one("v_user_preferences", {"user_id": uid}) or {}
     wishes = "".join(f"\nUser {label}: {prefs[key]}" for label, key in
                      (("research preferences", "research_preferences"), ("reply language", "language")) if prefs.get(key))
     await update(5, "Planning subtopics")
