@@ -53,14 +53,14 @@ async def authenticate(request: Request):
     if token.startswith("vsn_"):
         if not request.url.path.startswith("/v1/"):
             raise ApiError(403, "API keys only work on /v1 endpoints")
-        key = await db.one("api_keys", {"key_hash": hashlib.sha256(token.encode()).hexdigest()})
+        key = await db.one("v_api_keys", {"key_hash": hashlib.sha256(token.encode()).hexdigest()})
         user_id = key["user_id"] if key else None
     else:
         auth_user = await db.user_from_token(token)
         if auth_user and not (auth_user.get("email_confirmed_at") or auth_user.get("confirmed_at")):
             raise ApiError(403, "Please verify your email address first")
         user_id = auth_user["id"] if auth_user else None
-    profile = await db.one("profiles", {"id": user_id}) if user_id else None
+    profile = await db.one("v_profiles", {"id": user_id}) if user_id else None
     if not profile:
         raise ApiError(401, "Your session has expired. Please sign in again.")
     if profile["status"] != "active":
@@ -139,12 +139,12 @@ def id_list(data, key, maximum=5):
 async def charge(user, amount, reason):
     if not await engine.spend_allowed(user):
         raise ApiError(429, "The daily spending limit has been reached")
-    if await db.rpc("consume_credits", {"p_user": user["id"], "p_amount": amount, "p_reason": reason}) < 0:
+    if await db.rpc("v_consume_credits", {"p_user": user["id"], "p_amount": amount, "p_reason": reason}) < 0:
         raise ApiError(402, "You are out of credits for this month")
 
 
 async def refund(user_id, amount, reason):
-    await db.rpc("refund_credits", {"p_user": user_id, "p_amount": amount, "p_reason": f"refund: {reason}"})
+    await db.rpc("v_refund_credits", {"p_user": user_id, "p_amount": amount, "p_reason": f"refund: {reason}"})
 
 
 async def owned(table, row_id, user):
