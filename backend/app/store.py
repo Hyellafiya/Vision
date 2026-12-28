@@ -82,12 +82,12 @@ class SupabaseStore:
         await self._call("DELETE", f"/auth/v1/admin/users/{user_id}")
 
     async def upload(self, path, data, mime):
-        await self._call("POST", f"/storage/v1/object/documents/{path}", content=data,
+        await self._call("POST", f"/storage/v1/object/v-documents/{path}", content=data,
                          headers={"content-type": mime})
 
     async def remove_files(self, paths):
         if paths:
-            await self._call("DELETE", "/storage/v1/object/documents", json={"prefixes": paths})
+            await self._call("DELETE", "/storage/v1/object/v-documents", json={"prefixes": paths})
 
 
 db = SupabaseStore()
