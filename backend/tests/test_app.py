@@ -25,7 +25,7 @@ class Memory:
         self.t = {}
         self.files = {}
         for uid, plan, role in ((A, "free", "user"), (B, "free", "user"), (ADMIN, "premium", "admin")):
-            self.t.setdefault("profiles", []).append({"id": uid, "email": f"{uid[:4]}@x.io", "plan": plan,
+            self.t.setdefault("v_profiles", []).append({"id": uid, "email": f"{uid[:4]}@x.io", "plan": plan,
                 "role": role, "status": "active", "credits": 100, "daily_spend_limit_usd": None})
 
     def match(self, row, filters):
@@ -48,7 +48,7 @@ class Memory:
         if isinstance(row, list):
             return [await self.insert(table, r) for r in row]
         defaults = {"id": str(uuid.uuid4()), "share_token": None, "created_at": "2026-01-01T00:00:00Z"}
-        if table == "research_jobs":
+        if table == "v_research_jobs":
             defaults |= {"status": "queued", "report": ""}
         row = {**defaults, **row}
         self.t.setdefault(table, []).append(row)
@@ -63,20 +63,20 @@ class Memory:
         self.t[table] = [r for r in self.t.get(table, []) if not self.match(r, filters)]
 
     async def rpc(self, fn, args):
-        if fn == "claim_research_job":
-            job = next((j for j in self.t.get("research_jobs", []) if j["status"] == "queued"), None)
+        if fn == "v_claim_research_job":
+            job = next((j for j in self.t.get("v_research_jobs", []) if j["status"] == "queued"), None)
             if job:
                 job["status"] = "running"
             return [dict(job)] if job else []
-        p = next(x for x in self.t["profiles"] if x["id"] == args["p_user"])
-        if fn == "apply_payment":
+        p = next(x for x in self.t["v_profiles"] if x["id"] == args["p_user"])
+        if fn == "v_apply_payment":
             seen = self.t.setdefault("payments", [])
             if args["p_reference"] in seen:
                 return False
             seen.append(args["p_reference"])
             p.update(plan=args["p_plan"], credits=1000)
             return True
-        if fn == "consume_credits":
+        if fn == "v_consume_credits":
             if p["credits"] < args["p_amount"]:
                 return -1
             p["credits"] -= args["p_amount"]
@@ -152,11 +152,11 @@ def test_routing():
 
 def test_chat_streams_cites_saves_and_isolates(mem):
     out = dict(events(client.post("/chat", json={"query": "capital of France"}, headers=auth(A))))
-    assert out["sources"]["sources"][0]["url"] == "https://example.com"
+    assert out["v_sources"]["v_sources"][0]["url"] == "https://example.com"
     done = out["done"]
     assert "[1]" in done["content"] and "[7]" not in done["content"]
     cid = done["conversation_id"]
-    assert len(client.get(f"/conversations/{cid}", headers=auth(A)).json()["messages"]) == 2
+    assert len(client.get(f"/conversations/{cid}", headers=auth(A)).json()["v_messages"]) == 2
     assert client.get(f"/conversations/{cid}", headers=auth(B)).status_code == 404
     assert client.delete(f"/conversations/{cid}", headers=auth(B)).status_code == 404
     token = client.post(f"/conversations/{cid}", headers=auth(A)).json()["share_token"]
@@ -170,10 +170,10 @@ def test_fallback_and_refund(mem, monkeypatch):
     out = dict(events(client.post("/chat", json={"query": "hi", "mode": "reasoning"}, headers=auth(A))))
     assert out["done"]["model_id"] == "mistral:m"
     monkeypatch.setattr(llm, "transport", httpx.MockTransport(lambda r: httpx.Response(401, text="secret")))
-    before = mem.t["profiles"][0]["credits"]
+    before = mem.t["v_profiles"][0]["credits"]
     response = client.post("/chat", json={"query": "hi", "mode": "reasoning"}, headers=auth(A))
     assert dict(events(response))["error"] and "secret" not in response.text
-    assert mem.t["profiles"][0]["credits"] == before
+    assert mem.t["v_profiles"][0]["credits"] == before
 
 
 def test_access_control(mem):
@@ -184,7 +184,7 @@ def test_access_control(mem):
     assert client.get("/me", headers=auth("nonsense")).status_code == 401
     assert client.get("/conversations/not-a-uuid", headers=auth(A)).status_code == 404
     client.put("/preferences", json={"plan": "premium", "role": "admin"}, headers=auth(A))
-    assert mem.t["profiles"][0]["plan"] == "free"
+    assert mem.t["v_profiles"][0]["plan"] == "free"
 
 
 def test_guest_limit(mem):
@@ -201,7 +201,7 @@ def test_compare_council_and_research(mem):
         job = client.post("/jobs", json={"question": "q", "kind": kind}, headers=auth(A)).json()
         assert asyncio.run(worker.run_one())
         done = client.get(f"/jobs/{job['id']}", headers=auth(A)).json()
-        assert done["status"] == "done" and done["sources"]
+        assert done["status"] == "done" and done["v_sources"]
     assert client.get(f"/export/research/{job['id']}/pdf", headers=auth(A)).content[:4] == b"%PDF"
     assert client.get(f"/export/research/{job['id']}/docx", headers=auth(A)).content[:2] == b"PK"
 
@@ -210,8 +210,8 @@ def test_failed_research_refunds(mem, monkeypatch):
     monkeypatch.delenv("TAVILY_API_KEY")
     client.post("/jobs", json={"question": "q"}, headers=auth(A))
     asyncio.run(worker.run_one())
-    assert mem.t["research_jobs"][0]["status"] == "failed"
-    assert mem.t["profiles"][0]["credits"] == 100
+    assert mem.t["v_research_jobs"][0]["status"] == "failed"
+    assert mem.t["v_profiles"][0]["credits"] == 100
 
 
 def test_files(mem):
@@ -242,5 +242,5 @@ def test_webhook(mem):
     assert client.post("/billing/webhook", content=raw, headers={"x-paystack-signature": "no"}).status_code == 401
     good = {"x-paystack-signature": hmac.new(b"sk", raw, hashlib.sha512).hexdigest()}
     assert client.post("/billing/webhook", content=raw, headers=good).json() == {"ok": True}
-    assert mem.t["profiles"][0]["plan"] == "pro" and mem.t["profiles"][0]["credits"] == 1000
+    assert mem.t["v_profiles"][0]["plan"] == "pro" and mem.t["v_profiles"][0]["credits"] == 1000
     assert client.post("/billing/webhook", content=raw, headers=good).json()["duplicate"]
