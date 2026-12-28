@@ -15,11 +15,11 @@ export default function Pricing() {
   const { email } = useAuth();
   const { busy, run, status } = useAction();
   return (
-    <Page title="Plans" intro="The price is shown by the payment provider before you pay.">
+    <Page wide title="Plans" intro="The price is shown by the payment provider before you pay.">
       {status}
-      <div className="grid gap-3 sm:grid-cols-2">{PLANS.map(([id, name, about]) => (
-        <section key={id} className="card space-y-2">
-          <h2 className="text-lg font-bold">{name}</h2><p className="mute text-sm">{about}</p>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{PLANS.map(([id, name, about]) => (
+        <section key={id} className={`card flex flex-col gap-3 ${id === "premium" ? "featured" : ""}`}>
+          <h2 className="text-lg font-bold">{name}</h2><p className="mute flex-1 text-sm">{about}</p>
           {!email ? <Link href="/register" className="btn">Get started</Link>
             : id !== "free" && <button className="btn" disabled={busy} onClick={() => run(async () => { location.href = (await api("/billing/checkout", "POST", { plan: id })).url; })}>Choose {name}</button>}
         </section>))}

@@ -6,18 +6,18 @@ One platform. Multiple AI models. Intelligent orchestration. One excellent answe
 
 | Part | State |
 |---|---|
-| Backend logic and endpoints | 15 automated tests pass, with the database, model and search APIs faked inside the tests |
+| Backend logic and endpoints | 10 automated tests pass, with the database, model and search APIs faked inside the tests |
 | SQL migrations 0001 and 0002 | Tested on real PostgreSQL, including isolation between users and one-time payment grants |
-| Web app | Source reviewed; dependency installation/build still blocked in this environment by npm registry DNS failure |
-| API runtime | FastAPI/Starlette ASGI app; automated tests run locally |
-| pgvector migration 0003 and operations migration 0004 | Not run against the production Supabase project |
+| Web app | Syntax-checked. Chat, Discover, Studio, Plans and sign-in previewed in a browser with sample data and stand-ins for Next.js, sign-in and Markdown. **Never installed or built with Next.js**; other screens not viewed |
+| FastAPI | Not available where this was built. The server was run on Starlette, which FastAPI extends |
+| pgvector migration 0003 | Not run |
 | Live Supabase, model providers, Tavily, Paystack, embeddings, transcription | **Never called** |
 
 It is not production-ready until the checklist at the end passes with your own accounts.
 
 ## Set up
 
-1. **Supabase.** Create a project. In the SQL editor run `supabase/migrations/0001_schema.sql`, `0002_security.sql`, `0003_vector.sql`, then `0004_operations.sql` in order. Migration 0004 adds admin-managed AI mode controls and the verified payment-event ledger used by revenue analytics.
+1. **Supabase.** Create a project. In the SQL editor run `supabase/migrations/0001`, `0002`, `0003` in order.
 2. In Authentication: enable **Email** only, turn **Confirm email** on, keep every other provider off,
    set minimum password length to 10, and add your site's `/verify-email` and `/reset-password` to the redirect URLs.
 3. **API**
@@ -72,24 +72,21 @@ act outside Vision.
 - Own lightweight Tailwind components instead of shadcn/ui.
 - Own provider layer instead of LiteLLM or the Vercel AI SDK.
 - Job queue in Postgres instead of Redis. Rate limits are in memory, so run **one API instance**.
-- **Not built:** Enterprise team workspaces and organisation controls. These remain a separate product phase and must not be represented as available.
-- **Now supported when the Render Docker image is used:** OCR for images and scanned PDFs (Tesseract + Poppler), plus sampled video-frame analysis (FFmpeg) alongside optional speech transcription. Non-Docker deployments need equivalent system packages installed.
-- Admins can edit mode availability, labels and credit costs in the `mode_overrides` JSON setting.
-- Revenue analytics count only verified Paystack `charge.success` webhook events. Totals are stored in minor currency units (for NGN, kobo); they are gross collections, not net revenue after fees/refunds.
+- **Not built:** Enterprise team workspaces and organisation controls, editing AI modes from the admin
+  screen, revenue analytics, OCR for scanned PDFs, visual analysis of video (speech is transcribed).
 - PDF export supports Latin script; use DOCX for other scripts.
 - Model Council and comparison compare answers. They do not measure which model is more accurate.
 - Add your privacy policy and terms before opening registration.
 
 ## Launch checklist
 
-- [ ] Apply all four Supabase migrations, including `0004_operations.sql`.
-- [ ] `npm run build` succeeds (the uploaded archive has no `node_modules` or lockfile; install dependencies first).
+- [ ] `npm run build` succeeds
 - [ ] Register, verify, sign in, reset password
 - [ ] Each configured model answers; disable one key and confirm fallback
 - [ ] Citations open the right pages
 - [ ] A second account cannot open the first account's chats or files
 - [ ] Deep Research, agents, compare and council finish; exports open
-- [ ] Upload each file type; verify OCR on scanned PDFs/images and sampled-frame video analysis on the deployed Docker API
+- [ ] Upload each file type
 - [ ] A Paystack test payment upgrades the plan once; cancelling downgrades it
 - [ ] Delete an account and confirm its files are gone
 - [ ] Check phone and desktop, light and dark, keyboard only, and install as an app

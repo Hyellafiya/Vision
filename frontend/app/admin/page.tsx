@@ -25,10 +25,10 @@ export default function Admin() {
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {[["Active users", s.active_users], ["Model calls", s.model_calls], ["Success rate", s.success_rate == null ? "–" : `${(s.success_rate * 100).toFixed(1)}%`],
               ["Avg response", s.avg_response_ms == null ? "–" : `${s.avg_response_ms} ms`], ["API cost", `$${s.api_cost_usd}`], ["Tokens", s.tokens],
-              ["Unpriced calls", s.unpriced_calls], ["Payments", s.payment_count], ["Research done", `${s.research_completed}/${s.research_total}`]].map(([k, v]) =>
+              ["Unpriced calls", s.unpriced_calls], ["Research done", `${s.research_completed}/${s.research_total}`]].map(([k, v]) =>
               <div key={String(k)} className="card"><p className="mute text-xs">{k}</p><p className="text-xl font-bold">{v}</p></div>)}
           </div>
-          <p className="mute text-sm">Last {s.window_days} days{s.truncated ? " (partial: row limit reached)" : ""}. Gross verified payment totals are in minor currency units (for NGN, kobo): {JSON.stringify(s.gross_revenue_minor || {})}.</p>
+          <p className="mute text-sm">Last {s.window_days} days{s.truncated ? " (partial: row limit reached)" : ""}. Revenue is in your payment dashboard.</p>
           <details className="card"><summary>Breakdowns and failures</summary><pre className="overflow-x-auto text-xs">{JSON.stringify({ plans: s.plans, models: s.model_distribution, cost_by_workflow: s.cost_by_workflow, top_cost_users: s.top_cost_users, failures: s.failures }, null, 2)}</pre></details>
         </>}
         <section className="card space-y-2">

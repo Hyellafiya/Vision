@@ -5,13 +5,11 @@ import hmac
 import io
 import json
 import uuid
-import shutil
-import subprocess
 
 import pytest
 from starlette.testclient import TestClient
 
-from app import api_chat, api_workspace, core, engine, files, llm, web, worker
+from app import api_workspace, core, engine, files, llm, web, worker
 from app.config import httpx
 from app.main import app
 from app.router import Health, classify, health, rank
@@ -53,14 +51,7 @@ class Memory:
         if table == "research_jobs":
             defaults |= {"status": "queued", "report": ""}
         row = {**defaults, **row}
-        rows = self.t.setdefault(table, [])
-        if upsert and on_conflict:
-            keys = on_conflict.split(",")
-            existing = next((r for r in rows if all(r.get(k) == row.get(k) for k in keys)), None)
-            if existing:
-                existing.update(row)
-                return dict(existing)
-        rows.append(row)
+        self.t.setdefault(table, []).append(row)
         return dict(row)
 
     async def update(self, table, filters, patch):
@@ -246,98 +237,10 @@ def test_ssrf_and_injection():
 
 def test_webhook(mem):
     event = {"event": "charge.success", "data": {"status": "success", "reference": "r1",
-             "amount": 125000, "currency": "NGN", "paid_at": "2026-12-23T10:00:00Z",
              "plan": {"plan_code": "PLN_p"}, "metadata": {"user_id": A}}}
     raw = json.dumps(event).encode()
     assert client.post("/billing/webhook", content=raw, headers={"x-paystack-signature": "no"}).status_code == 401
     good = {"x-paystack-signature": hmac.new(b"sk", raw, hashlib.sha512).hexdigest()}
     assert client.post("/billing/webhook", content=raw, headers=good).json() == {"ok": True}
     assert mem.t["profiles"][0]["plan"] == "pro" and mem.t["profiles"][0]["credits"] == 1000
-    assert mem.t["payment_events"][0]["amount_minor"] == 125000
     assert client.post("/billing/webhook", content=raw, headers=good).json()["duplicate"]
-    assert len(mem.t["payment_events"]) == 1
-
-
-def test_media_attachments_support_ocr_video_and_legacy(mem):
-    mem.t["documents"] = [
-        {"id": "img-new", "user_id": A, "kind": "image", "name": "photo.png",
-         "text_content": json.dumps({"image": "data:image/png;base64,AAAA", "ocr_text": "receipt total 42"})},
-        {"id": "vid-new", "user_id": A, "kind": "video", "name": "clip.mp4",
-         "text_content": json.dumps({"transcript": "A person explains a chart", "frames": ["data:image/jpeg;base64,BBBB"]})},
-        {"id": "img-old", "user_id": A, "kind": "image", "name": "old.png",
-         "text_content": "data:image/png;base64,CCCC"},
-    ]
-    context, images = asyncio.run(api_chat.attachments(
-        {"id": A}, ["img-new", "vid-new", "img-old"], "analyse these files"))
-    assert len(images) == 3
-    assert any("receipt total 42" in text for _, text in context)
-    assert any("A person explains a chart" in text for _, text in context)
-
-
-def test_admin_mode_overrides_and_payment_revenue(mem):
-    disabled = client.put("/admin/settings", json={"key": "mode_overrides", "value": {
-        "quick": {"enabled": False, "credits": 4, "label": "Quick Search (paused)"}}}, headers=auth(ADMIN))
-    assert disabled.status_code == 200
-    mode_info = client.get("/models", headers=auth(A)).json()["modes"]["quick"]
-    assert mode_info["enabled"] is False and mode_info["credits"] == 4
-    blocked = client.post("/chat", json={"query": "hello", "mode": "quick"}, headers=auth(A))
-    assert blocked.status_code == 403
-    assert client.put("/admin/settings", json={"key": "mode_overrides", "value": {
-        "quick": {"enabled": "false"}}}, headers=auth(ADMIN)).status_code == 400
-    mem.t["payment_events"] = [{"user_id": A, "reference": "ref-1", "plan": "pro",
-        "amount_minor": 125000, "currency": "NGN", "status": "success", "created_at": "2026-12-22T10:00:00Z"}]
-    stats = client.get("/admin/analytics", headers=auth(ADMIN)).json()
-    assert stats["payment_count"] == 1 and stats["gross_revenue_minor"]["NGN"] == 125000
-
-
-def test_local_ocr_and_video_frame_sampling(tmp_path):
-    if not shutil.which("tesseract"):
-        pytest.skip("Tesseract is not installed in this test environment")
-    from PIL import Image, ImageDraw
-    image = Image.new("RGB", (900, 260), "white")
-    ImageDraw.Draw(image).text((40, 90), "VISION OCR TEST 12345", fill="black")
-    buffer = io.BytesIO()
-    image.save(buffer, format="PNG")
-    assert "VISION OCR TEST" in files.ocr_image(buffer.getvalue())
-    try:
-        from reportlab.pdfgen import canvas
-        from reportlab.lib.utils import ImageReader
-        from pdf2image import convert_from_bytes  # noqa: F401
-    except ImportError:
-        pass
-    else:
-        scanned_pdf = io.BytesIO()
-        pdf = canvas.Canvas(scanned_pdf, pagesize=(900, 260))
-        pdf.drawImage(ImageReader(io.BytesIO(buffer.getvalue())), 0, 0, width=900, height=260)
-        pdf.save()
-        assert "VISION OCR TEST" in files.extract("pdf", scanned_pdf.getvalue())
-
-    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
-        pytest.skip("FFmpeg is not installed in this test environment")
-    video = tmp_path / "short.mp4"
-    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
-                    "color=c=blue:s=320x240:d=2", "-pix_fmt", "yuv420p", "-y", str(video)],
-                   check=True, timeout=20)
-    frames = files.video_frames(video.read_bytes())
-    assert 1 <= len(frames) <= 4
-    assert all(frame.startswith("data:image/jpeg;base64,") for frame in frames)
-
-
-def test_admin_settings_validate_limits_and_plan_credits(mem):
-    headers = auth(ADMIN)
-    assert client.put("/admin/settings", json={"key": "plan_credits", "value": {"free": -1}}, headers=headers).status_code == 400
-    assert client.put("/admin/settings", json={"key": "features", "value": {"unknown": True}}, headers=headers).status_code == 400
-    assert client.put("/admin/settings", json={"key": "limits", "value": {"requests_per_minute": 0}}, headers=headers).status_code == 400
-    assert client.post("/admin/models", json={"provider": "openai", "model": "m", "capabilities": ["root"]}, headers=headers).status_code == 400
-
-
-def test_account_notifications_include_personal_and_global_only(mem):
-    mem.t["notifications"] = [
-        {"id": "global", "user_id": None, "message": "Global announcement", "created_at": "2026-12-22T10:00:00Z"},
-        {"id": "mine", "user_id": A, "message": "Personal notice", "created_at": "2026-12-23T10:00:00Z"},
-        {"id": "other", "user_id": B, "message": "Other account notice", "created_at": "2026-12-23T11:00:00Z"},
-    ]
-    response = client.get("/me", headers=auth(A))
-    assert response.status_code == 200
-    ids = {row["id"] for row in response.json()["notifications"]}
-    assert ids == {"global", "mine"}

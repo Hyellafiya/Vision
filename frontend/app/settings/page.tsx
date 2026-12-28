@@ -24,7 +24,7 @@ export default function Settings() {
         }}>
           {FIELDS.map(([k, label]) => <label key={k} className="block">{label}<textarea className="field" rows={2} value={form[k]} onChange={(e) => set(k, e.target.value)} /></label>)}
           <label className="flex gap-2"><input type="checkbox" checked={form.memory_enabled} onChange={(e) => set("memory_enabled", e.target.checked)} />Use memory in answers</label>
-          <label className="block">Default mode<select className="field" value={form.default_mode} onChange={(e) => set("default_mode", e.target.value)}>{Object.entries(MODES).filter(([k]) => models.data?.modes?.[k]?.enabled !== false).map(([k, v]) => <option key={k} value={k}>{models.data?.modes?.[k]?.label || v}</option>)}</select></label>
+          <label className="block">Default mode<select className="field" value={form.default_mode} onChange={(e) => set("default_mode", e.target.value)}>{Object.entries(MODES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
           <label className="block">Default model<select className="field" value={form.default_model || ""} onChange={(e) => set("default_model", e.target.value)}>
             <option value="">Automatic</option>{models.data?.models.map((m: any) => <option key={m.id}>{m.id}</option>)}</select></label>
           <button className="btn" disabled={busy}>Save</button>

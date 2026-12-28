@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Icon, type IconName } from "@/components/icons";
 import { Page } from "@/components/ui";
 
 const TOOLS = [
@@ -12,12 +13,15 @@ const TOOLS = [
   ["Browser Assistant", "summarize", "Paste up to 3 web addresses to analyse or compare them."],
 ];
 
+const ICONS: Record<string, IconName> = { writing: "write", coding: "code", data: "data", summarize: "clip", translation: "compass", learning: "think", documents: "book" };
+
 export default function Studio() {
   return (
-    <Page title="AI Studio" intro="Each tool uses the Vision Router to pick a suitable model.">
-      <div className="grid gap-3 sm:grid-cols-2">
+    <Page wide title="Studio" intro="Pick a tool. The Vision Router chooses a suitable model for it.">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {TOOLS.map(([name, mode, about]) => (
-          <Link key={name} href={`/search?mode=${mode}`} className="card">
+          <Link key={name} href={`/search?mode=${mode}`} className="card tile">
+            <span className="badge"><Icon name={ICONS[mode]} size={20} /></span>
             <h2 className="font-bold" style={{ color: "var(--ink)" }}>{name}</h2><p className="mute text-sm">{about}</p>
           </Link>
         ))}

@@ -3,7 +3,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { authConfigured, supabase } from "@/lib/api";
-import { Page, useAction } from "./ui";
+import { Mark } from "./icons";
+import { useAction } from "./ui";
 
 type Kind = "login" | "register" | "forgot" | "reset";
 const TITLE: Record<Kind, string> = { login: "Sign in", register: "Create your account", forgot: "Reset your password", reset: "Choose a new password" };
@@ -31,9 +32,10 @@ export function AuthForm({ kind }: { kind: Kind }) {
   };
 
   return (
-    <Page title={TITLE[kind]}>
+    <div className="rise mx-auto flex min-h-[88dvh] w-full max-w-sm flex-col justify-center gap-4 p-4">
+      <header className="flex flex-col items-center gap-2 text-center"><Mark size={44} /><h1 className="text-2xl font-extrabold">{TITLE[kind]}</h1></header>
       {!authConfigured && <p className="error">Sign-in is not configured. Set the Supabase variables.</p>}
-      <form onSubmit={submit} className="card max-w-md space-y-3">
+      <form onSubmit={submit} className="card space-y-3">
         {kind !== "reset" && <label className="block">Email<input className="field" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>}
         {kind !== "forgot" && <label className="block">Password<input className="field" type="password" required minLength={kind === "login" ? 1 : 10}
           autoComplete={kind === "login" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} /></label>}
@@ -42,6 +44,6 @@ export function AuthForm({ kind }: { kind: Kind }) {
         {kind === "login" && <p className="text-sm"><Link href="/forgot-password">Forgot password?</Link> · <Link href="/register">Create account</Link></p>}
         {kind === "register" && <p className="text-sm"><Link href="/login">I already have an account</Link></p>}
       </form>
-    </Page>
+    </div>
   );
 }

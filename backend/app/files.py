@@ -5,9 +5,6 @@ import io
 import os
 import re
 import zipfile
-import subprocess
-import tempfile
-from pathlib import Path
 from xml.sax.saxutils import escape
 
 MAX_BYTES = 10_000_000
@@ -52,8 +49,6 @@ def extract(kind: str, data: bytes) -> str:
         if kind == "pdf":
             from pypdf import PdfReader
             text = "\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(data)).pages[:300])
-            if not text.strip():
-                text = ocr_pdf(data)
         elif kind == "docx":
             from docx import Document
             doc = Document(io.BytesIO(data))
@@ -79,75 +74,8 @@ def extract(kind: str, data: bytes) -> str:
         raise FileError("The file could not be read") from exc
     text = text.replace("\x00", "")[:MAX_TEXT]
     if not text.strip():
-        raise FileError("No readable text was found. For scanned PDFs, ensure OCR is installed on the API server.")
+        raise FileError("No text was found (scanned PDFs need OCR, which is not included)")
     return text
-
-
-def ocr_image(data: bytes) -> str:
-    """OCR an image when the optional Tesseract runtime is installed."""
-    try:
-        from PIL import Image
-        import pytesseract
-        image = Image.open(io.BytesIO(data)).convert("RGB")
-        image.thumbnail((2400, 2400))
-        return pytesseract.image_to_string(image, timeout=20).strip()[:MAX_TEXT]
-    except ImportError:
-        return ""
-    except Exception:
-        return ""
-
-
-def ocr_pdf(data: bytes) -> str:
-    """OCR up to five scanned PDF pages; gracefully falls back when OCR is unavailable."""
-    try:
-        from pdf2image import convert_from_bytes
-        import pytesseract
-        pages = convert_from_bytes(data, first_page=1, last_page=5, dpi=160, fmt="jpeg")
-        parts, size = [], 0
-        for page in pages:
-            page.thumbnail((2200, 2200))
-            extracted = pytesseract.image_to_string(page, timeout=15).strip()
-            if extracted:
-                parts.append(extracted)
-                size += len(extracted)
-            if size >= MAX_TEXT:
-                break
-        return "\n\n".join(parts)[:MAX_TEXT]
-    except ImportError:
-        return ""
-    except Exception:
-        return ""
-
-
-def video_frames(data: bytes, max_frames: int = 4) -> list[str]:
-    """Sample a few resized video frames for vision-capable models; requires ffmpeg."""
-    try:
-        with tempfile.TemporaryDirectory(prefix="vision-video-") as directory:
-            source = Path(directory) / "source-video"
-            source.write_bytes(data)
-            probe = subprocess.run(
-                ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                 "-of", "default=noprint_wrappers=1:nokey=1", str(source)],
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=12, check=True, text=True,
-            )
-            duration = max(float(probe.stdout.strip()), 0.2)
-            # Evenly sample the clip, including short videos, rather than requiring 15 seconds of footage.
-            rate = max_frames / duration
-            pattern = str(Path(directory) / "frame-%02d.jpg")
-            subprocess.run(
-                ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(source),
-                 "-vf", f"fps={rate:.8f},scale=768:-1", "-frames:v", str(max_frames),
-                 "-q:v", "6", pattern],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                timeout=35, check=True,
-            )
-            frames = []
-            for path in sorted(Path(directory).glob("frame-*.jpg"))[:max_frames]:
-                encoded = base64.b64encode(path.read_bytes()).decode("ascii")
-                frames.append("data:image/jpeg;base64," + encoded)
-            return frames
-    except (FileNotFoundError, subprocess.SubprocessError, OSError, ValueError):
-        return []
 
 
 def table_profile(text: str) -> str:

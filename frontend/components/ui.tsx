@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api } from "@/lib/api";
@@ -32,10 +32,28 @@ export function useAction() {
   return { busy, run, status };
 }
 
-export function Page({ title, intro, children }: { title: string; intro?: string; children: ReactNode }) {
+/** A small popover menu that closes on outside click or Escape. */
+export function Menu({ label, button, align = "left", children }: { label: string; button: ReactNode; align?: "left" | "right"; children: (close: () => void) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => { if (e instanceof KeyboardEvent ? e.key === "Escape" : !ref.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", away); document.addEventListener("keydown", away);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", away); };
+  }, [open]);
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-4 p-4 md:p-8 rise">
-      <h1 className="text-2xl font-extrabold">{title}</h1>
+    <div ref={ref} className="relative">
+      <button type="button" className="iconbtn" aria-label={label} title={label} aria-expanded={open} onClick={() => setOpen(!open)}>{button}</button>
+      {open && <div className={`menu ${align === "right" ? "right-0" : "left-0"}`}>{children(() => setOpen(false))}</div>}
+    </div>
+  );
+}
+
+export function Page({ title, intro, wide, children }: { title: string; intro?: string; wide?: boolean; children: ReactNode }) {
+  return (
+    <div className={`mx-auto w-full space-y-4 p-4 md:px-8 md:py-10 rise ${wide ? "max-w-6xl" : "max-w-4xl"}`}>
+      <h1 className="text-3xl font-extrabold tracking-tight">{title}</h1>
       {intro && <p className="mute">{intro}</p>}
       {children}
     </div>
@@ -68,16 +86,35 @@ function Chart({ source }: { source: string }) {
   } catch { return <pre>{source}</pre>; }
 }
 
+export const host = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
+
+/** Turn [n] into a clickable chip pointing at source n. Code is left untouched. */
+function linkCitations(text: string, sources: Source[]) {
+  return text.split(/(```[\s\S]*?```|`[^`\n]*`)/).map((part, i) => i % 2 ? part
+    : part.replace(/\[(\d{1,3})\](?!\()/g, (all, n) => {
+        const s = sources.find((x) => x.n === Number(n));
+        return s ? `[${n}](<${s.url}> "cite")` : all;
+      })).join("");
+}
+
 /** react-markdown ignores raw HTML, so model and web text cannot inject markup. */
-export function Markdown({ text }: { text: string }) {
+export function Markdown({ text, sources = [], onCanvas }: { text: string; sources?: Source[]; onCanvas?: (code: string, lang: string) => void }) {
   return (
     <div className="md break-words">
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={{
         code: ({ className, children }) => className === "language-chart"
           ? <Chart source={String(children)} /> : <code className={className}>{children}</code>,
         img: () => null,
-        a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>,
-      }}>{text}</ReactMarkdown>
+        pre: ({ children }) => {
+          const props = (children as any)?.props ?? {};
+          const lang = String(props.className || "").replace("language-", "");
+          if (lang === "chart") return <>{children}</>;
+          return <div className="relative"><pre>{children}</pre>
+            {onCanvas && <button className="ghost absolute right-2 top-2 text-xs" onClick={() => onCanvas(String(props.children).replace(/\n$/, ""), lang)}>Open in canvas</button>}</div>;
+        },
+        a: ({ href, title, children }) => <a href={href} target="_blank" rel="noreferrer noopener" className={title === "cite" ? "cite" : undefined}
+          aria-label={title === "cite" ? `Source ${children}: ${host(href || "")}` : undefined}>{children}</a>,
+      }}>{linkCitations(text, sources)}</ReactMarkdown>
     </div>
   );
 }

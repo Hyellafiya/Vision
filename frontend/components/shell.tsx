@@ -3,75 +3,104 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { supabase } from "@/lib/api";
+import { Icon, Mark, type IconName } from "./icons";
+import { useApi } from "./ui";
 
 type Auth = { email: string | null; ready: boolean };
 const AuthContext = createContext<Auth>({ email: null, ready: false });
 export const useAuth = () => useContext(AuthContext);
 
-const NAV = [
-  ["＋", "New Search", "/"], ["◇", "Discover", "/discover"], ["⌕", "Deep Research", "/research"],
-  ["▤", "News", "/discover?tab=news"], ["◎", "Learn", "/search?mode=learning"], ["↺", "History", "/history"],
-  ["▣", "Collections", "/collections"], ["▥", "Knowledge Library", "/library"], ["⌘", "AI Coding", "/search?mode=coding"],
-  ["✎", "AI Writing", "/search?mode=writing"], ["▦", "Data Analysis", "/search?mode=data"],
-  ["✦", "AI Studio", "/studio"], ["⇄", "Model Comparison", "/compare"], ["⚙", "Settings", "/settings"],
-  ["○", "Account", "/profile"],
+const NAV: [IconName, string, string][] = [
+  ["compass", "Discover", "/discover"], ["research", "Deep Research", "/research"],
+  ["folder", "Spaces", "/collections"], ["book", "Knowledge", "/library"],
+  ["grid", "Studio", "/studio"], ["compare", "Compare", "/compare"],
 ];
 const PROTECTED = ["/chat", "/research", "/compare", "/library", "/collections", "/history", "/settings", "/profile", "/admin"];
 
 export function Shell({ children }: { children: ReactNode }) {
   const [auth, setAuth] = useState<Auth>({ email: null, ready: false });
-  const [open, setOpen] = useState(false);
-  const [slim, setSlim] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+  const [rail, setRail] = useState(false);
+  const [filter, setFilter] = useState("");
   const path = usePathname();
   const router = useRouter();
+  const recent = useApi<any[]>(auth.email ? "/conversations" : null);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setAuth({ email: data.session?.user.email ?? null, ready: true }));
     const { data } = supabase.auth.onAuthStateChange((_, s) => setAuth({ email: s?.user.email ?? null, ready: true }));
-    try { document.documentElement.dataset.theme = localStorage.getItem("theme") || "dark"; } catch {}
+    try {
+      document.documentElement.dataset.theme = localStorage.getItem("theme") || "dark";
+      setRail(localStorage.getItem("rail") === "1");
+    } catch {}
     if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") navigator.serviceWorker.register("/sw.js");
     return () => data.subscription.unsubscribe();
   }, []);
 
   const locked = PROTECTED.some((p) => path.startsWith(p));
   useEffect(() => {
-    setOpen(false);
     if (auth.ready && !auth.email && locked) router.replace("/login");
-  }, [auth, locked, path, router]);
+  }, [auth, locked, router]);
+  useEffect(() => {
+    setDrawer(false);
+    if (auth.email) recent.reload();
+  }, [auth.email, path, recent.reload]);
 
+  const toggle = () => {
+    if (window.matchMedia("(max-width: 767px)").matches) return setDrawer(!drawer);
+    setRail(!rail);
+    try { localStorage.setItem("rail", rail ? "0" : "1"); } catch {}
+  };
   const theme = () => {
     const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
     document.documentElement.dataset.theme = next;
     try { localStorage.setItem("theme", next); } catch {}
   };
 
+  const label = rail ? "md:sr-only" : "";
+  const item = (icon: IconName, text: string, href: string) => (
+    <Link key={href} href={href} title={text} aria-current={path === href ? "page" : undefined} className="nav">
+      <Icon name={icon} /><span className={label}>{text}</span>
+    </Link>
+  );
+  const threads = (recent.data ?? []).filter((c) => c.title.toLowerCase().includes(filter.toLowerCase())).slice(0, 15);
+
   return (
     <AuthContext.Provider value={auth}>
       <a href="#main" className="sr-only focus:not-sr-only">Skip to content</a>
       <div className="flex min-h-dvh">
-        <button className="ghost fixed left-3 top-3 z-30 md:hidden" aria-expanded={open} aria-label="Menu" onClick={() => setOpen(!open)}>☰</button>
-        <aside className={`${open ? "flex" : "hidden"} fixed inset-y-0 z-20 flex-col gap-1 overflow-y-auto border-r p-3 pt-16 md:sticky md:top-0 md:flex md:h-dvh md:pt-3 ${slim ? "md:w-16" : "w-64"}`}
-          style={{ background: "var(--panel)", borderColor: "var(--line)" }}>
-          <div className="mb-3 px-2 text-xl font-extrabold">
-            <span style={{ color: "var(--cyan)" }}>◉</span> {!slim && <>Vision<div className="mute text-xs font-medium">by AIOWtech</div></>}
+        {drawer && <div className="fixed inset-0 z-30 bg-black/50 md:hidden" onClick={() => setDrawer(false)} />}
+        <aside className={`sidebar ${drawer ? "flex" : "hidden"} md:flex ${rail ? "md:w-16" : "md:w-64"}`}>
+          <div className="mb-3 flex items-center gap-2">
+            <button className="iconbtn" onClick={toggle} aria-label="Toggle sidebar"><Icon name="menu" /></button>
+            <Link href="/" className={`flex items-center gap-2 text-lg font-extrabold ${label}`} style={{ color: "var(--ink)" }}><Mark />Vision</Link>
           </div>
-          <nav aria-label="Main">
-            {NAV.map(([icon, label, href]) => (
-              <Link key={label} href={href} title={label} className="flex gap-3 rounded-lg px-3 py-2 text-sm hover:opacity-70" style={{ color: "var(--ink)" }}>
-                <span aria-hidden className="w-4">{icon}</span><span className={slim ? "md:sr-only" : ""}>{label}</span>
-              </Link>
-            ))}
-          </nav>
-          <div className="mt-auto flex flex-col gap-2">
-            <button className="ghost" onClick={theme}>◐ {!slim && "Theme"}</button>
-            <button className="ghost hidden md:block" onClick={() => setSlim(!slim)} aria-label="Collapse sidebar">{slim ? "»" : "« Collapse"}</button>
-            {auth.email
-              ? <button className="ghost" onClick={async () => { await supabase.auth.signOut(); router.push("/"); }}>{slim ? "⏻" : "Log out"}</button>
-              : <Link href="/login" className="btn">{slim ? "→" : "Sign in"}</Link>}
+          {/* A full reload, so a new chat always starts empty. */}
+          <a href="/" className="newchat" title="New chat"><Icon name="plus" /><span className={label}>New chat</span></a>
+          <nav aria-label="Main" className="mt-2">{NAV.map(([i, t, h]) => item(i, t, h))}</nav>
+
+          <div className={`mt-3 min-h-0 flex-1 overflow-y-auto ${rail ? "md:invisible" : ""}`}>
+            {auth.email && <>
+              <input aria-label="Search chats" className="search" placeholder="Search chats" value={filter} onChange={(e) => setFilter(e.target.value)} />
+              <p className="mute px-3 pb-1 pt-3 text-xs font-bold">Recent</p>
+              {threads.map((c) => <Link key={c.id} href={`/chat/${c.id}`} aria-current={path === `/chat/${c.id}` ? "page" : undefined} className="nav"><span className="truncate">{c.title}</span></Link>)}
+              {!threads.length && <p className="mute px-3 text-sm">No chats yet.</p>}
+              <Link href="/history" className="nav mute">All history</Link>
+            </>}
+          </div>
+
+          <div className="border-t pt-2" style={{ borderColor: "var(--line)" }}>
+            <button className="nav w-full" onClick={theme} title="Theme"><Icon name="sun" /><span className={label}>Theme</span></button>
+            {auth.email ? <>
+              {item("settings", "Settings", "/settings")}
+              {item("user", auth.email.split("@")[0], "/profile")}
+              <button className={`nav mute w-full ${label}`} onClick={async () => { await supabase.auth.signOut(); router.push("/"); }}>Log out</button>
+            </> : <Link href="/login" className="btn mt-1 w-full">{rail ? "→" : "Sign in"}</Link>}
           </div>
         </aside>
-        <main id="main" className="min-w-0 flex-1 pt-14 md:pt-0">
-          {locked && !auth.email ? <p className="p-8 mute">Checking your session…</p> : children}
+        <main id="main" className="min-w-0 flex-1">
+          <button className="iconbtn fixed left-2 top-2 z-20 md:hidden" aria-label="Open menu" aria-expanded={drawer} onClick={() => setDrawer(true)}><Icon name="menu" /></button>
+          <div className="pt-12 md:pt-0">{locked && !auth.email ? <p className="p-8 mute">Checking your session…</p> : children}</div>
         </main>
       </div>
     </AuthContext.Provider>

@@ -15,29 +15,14 @@ async def attachments(user, ids, query):
     context, images = [], []
     for doc_id in ids:
         doc = await owned("documents", doc_id, user)
-        content = doc["text_content"]
-        if doc["kind"] in ("image", "video"):
-            try:
-                media = json.loads(content)
-            except (TypeError, ValueError):
-                media = {}
-            if doc["kind"] == "image":
-                # Accept legacy records whose text_content is directly a data URL.
-                image_url = media.get("image") or (content if content.startswith("data:image/") else None)
-                if image_url:
-                    images.append(image_url)
-                if media.get("ocr_text"):
-                    context.append((doc["name"] + " (OCR)", media["ocr_text"]))
-            else:
-                transcript = media.get("transcript") or content
-                if transcript:
-                    context.append((doc["name"] + " (transcript)", transcript))
-                images.extend(x for x in media.get("frames", []) if isinstance(x, str) and x.startswith("data:image/"))
+        if doc["kind"] == "image":
+            images.append(doc["text_content"])  # stored as a data URL
             continue
+        content = doc["text_content"]
         if doc["kind"] in ("csv", "xlsx"):
             content = f"Computed statistics:\n{files.table_profile(content)}\n\n{content}"
         context.append((doc["name"], content))
-    return context, images[:8]
+    return context, images
 
 
 @endpoint(auth="optional")
@@ -71,13 +56,7 @@ async def chat(request, user):
         if data.get("research_id"):
             job = await owned("research_jobs", valid_uuid(data["research_id"]), user)
             context.append(("research report", job["report"]))
-    mode_settings = await engine.setting("mode_overrides", {})
-    override = mode_settings.get(mode, {}) if isinstance(mode_settings, dict) else {}
-    if not isinstance(override, dict):
-        override = {}
-    if override.get("enabled") is False:
-        raise ApiError(403, "This AI mode is currently disabled")
-    cost = int(override.get("credits", MODES[mode][2]))
+    cost = MODES[mode][2]
     if user:
         await charge(user, cost, mode)
 

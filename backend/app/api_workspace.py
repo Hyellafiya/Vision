@@ -8,7 +8,6 @@ import uuid
 from . import engine, files, llm, web
 from .config import env, httpx
 from .core import ApiError, body, charge, endpoint, owned, refund, text, valid_uuid
-from .router import MODES
 from .store import db
 
 NEWS = ["technology", "business", "science", "education", "world affairs", "politics", "sports",
@@ -21,53 +20,34 @@ async def documents(request, user):
     uid = user["id"]
     if request.method == "GET":
         return await db.select("documents", {"user_id": uid}, order="-created_at", columns=DOC_COLUMNS)
-    content_length = request.headers.get("content-length")
-    if content_length and int(content_length) > files.MAX_BYTES + 100_000:
+    if int(request.headers.get("content-length") or 0) > files.MAX_BYTES + 100_000:
         raise ApiError(413, "Files must be 10 MB or smaller")
+    if not request.headers.get("content-length"):
+        raise ApiError(411, "Upload size is required")
     upload = (await request.form(max_files=1, max_fields=2)).get("file")
     if not hasattr(upload, "read"):
         raise ApiError(400, "Choose a file")
     cap = {"free": 20, "pro": 200, "premium": 1000, "enterprise": 10000}[user["plan"]]
     if len(await db.select("documents", {"user_id": uid}, limit=cap, columns="id")) >= cap:
         raise ApiError(402, "Your document limit is reached")
-    if getattr(upload, "size", None) is not None and upload.size > files.MAX_BYTES:
-        raise ApiError(413, "Files must be 10 MB or smaller")
-    data, name = await upload.read(files.MAX_BYTES + 1), files.safe_name(upload.filename or "file")
+    data, name = await upload.read(), files.safe_name(upload.filename or "file")
     kind = files.check(name, data)
-    charged = kind in ("audio", "video")
-    if charged:
+    if kind in ("audio", "video"):
         await charge(user, 5, "transcription")
-    try:
-        if kind == "audio":
+        try:
             content = await engine.transcribe(name, data)
-        elif kind == "video":
-            frames = files.video_frames(data)
-            try:
-                transcript = await engine.transcribe(name, data)
-            except llm.ModelError:
-                transcript = ""
-            if not frames and not transcript:
-                raise llm.ModelError("Video analysis needs ffmpeg for frame sampling or a configured transcription provider", False)
-            content = json.dumps({"transcript": transcript, "frames": frames})
-        elif kind == "image":
-            content = json.dumps({"image": files.data_url(name, data), "ocr_text": files.ocr_image(data)})
-        else:
-            content = files.extract(kind, data)
-    except Exception:
-        if charged:
+        except Exception:
             await refund(uid, 5, "transcription")
-        raise
+            raise
+    elif kind == "image":
+        content = files.data_url(name, data)
+    else:
+        content = files.extract(kind, data)
     doc_id = str(uuid.uuid4())
     path = f"{uid}/{doc_id}/{name}"
-    try:
-        await db.upload(path, data, upload.content_type or "application/octet-stream")
-        doc = await db.insert("documents", {"id": doc_id, "user_id": uid, "name": name, "kind": kind,
-                                            "size": len(data), "storage_path": path, "text_content": content})
-    except Exception:
-        await db.remove_files([path])
-        if charged:
-            await refund(uid, 5, "transcription")
-        raise
+    await db.upload(path, data, upload.content_type or "application/octet-stream")
+    doc = await db.insert("documents", {"id": doc_id, "user_id": uid, "name": name, "kind": kind,
+                                        "size": len(data), "storage_path": path, "text_content": content})
     indexed = False
     if kind != "image":
         pieces = files.chunks(content)
@@ -209,32 +189,20 @@ async def me(request, user):
     by_model = {}
     for row in usage:
         by_model[row["model_id"]] = by_model.get(row["model_id"], 0) + 1
-    personal = await db.select("notifications", {"user_id": user["id"]}, order="-created_at", limit=10)
-    global_notes = await db.select("notifications", {"user_id": None}, order="-created_at", limit=10)
-    notifications = sorted(personal + global_notes, key=lambda n: n.get("created_at", ""), reverse=True)[:10]
     return {"profile": user, "model_usage": by_model,
             "recent": await db.select("conversations", uid, order="-updated_at", limit=6),
             "research": await db.select("research_jobs", uid, order="-created_at", limit=5,
                                         columns="id,question,status"),
             "transactions": await db.select("credit_transactions", uid, order="-created_at", limit=30),
-            "subscription": await db.one("subscriptions", uid), "notifications": notifications}
+            "subscription": await db.one("subscriptions", uid),
+            "notifications": await db.select("notifications", {"user_id": None}, order="-created_at", limit=5)}
 
 
 @endpoint(auth="optional")
 async def models(request, user):
     usable, _ = await engine.registry()
-    overrides = await engine.setting("mode_overrides", {})
-    mode_config = {}
-    for key, (task, needs_search, credits) in MODES.items():
-        override = overrides.get(key, {}) if isinstance(overrides, dict) else {}
-        if not isinstance(override, dict):
-            override = {}
-        mode_config[key] = {"enabled": override.get("enabled", True),
-                            "credits": override.get("credits", credits),
-                            "label": override.get("label", key.replace("_", " ").title())}
     return {"models": [{k: m[k] for k in ("id", "provider", "tier", "capabilities")}
                        for m in usable if m["enabled"]] if user else [],
-            "modes": mode_config,
             "configured": {"models": bool(usable), "search": bool(env("TAVILY_API_KEY")),
                            "payments": bool(env("PAYSTACK_SECRET_KEY"))}}
 
@@ -315,15 +283,7 @@ async def paystack_webhook(request, user):
         if not reference:
             return {"ok": True, "ignored": True}
         # One database transaction, so a payment can never be recorded without the plan being granted.
-        applied = await db.rpc("apply_payment", {"p_user": profile["id"], "p_plan": plan, "p_reference": reference})
-        await db.insert("payment_events", {
-            "user_id": profile["id"], "reference": reference, "plan": plan,
-            "amount_minor": max(int(data.get("amount") or 0), 0),
-            "currency": str(data.get("currency") or "NGN")[:8],
-            "paid_at": data.get("paid_at") or data.get("transaction_date") or engine.now().isoformat(),
-            "status": "success",
-        }, upsert=True, on_conflict="reference")
-        if not applied:
+        if not await db.rpc("apply_payment", {"p_user": profile["id"], "p_plan": plan, "p_reference": reference}):
             return {"ok": True, "duplicate": True}
     elif event.get("event") == "subscription.disable" and profile["plan"] == plan:
         await db.update("profiles", {"id": profile["id"]}, {"plan": "free"})
