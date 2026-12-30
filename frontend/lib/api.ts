@@ -6,7 +6,7 @@ export const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL || "http://not-configured.invalid",
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "not-configured",
 );
-export const authConfigured = Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL);
+export const authConfigured = Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 async function send(path: string, method = "GET", body?: unknown): Promise<Response> {
