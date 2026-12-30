@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { authConfigured, supabase } from "@/lib/api";
 import { Mark } from "./icons";
 import { useAction } from "./ui";
@@ -13,11 +13,38 @@ const TITLE: Record<Kind, string> = { login: "Sign in", register: "Create your a
 export function AuthForm({ kind }: { kind: Kind }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [recoveryReady, setRecoveryReady] = useState(kind !== "reset");
+  const [recoveryMessage, setRecoveryMessage] = useState("");
   const { busy, run, status } = useAction();
+
+  useEffect(() => {
+    if (kind !== "reset") return;
+    let active = true;
+    const prepareRecovery = async () => {
+      const code = new URLSearchParams(window.location.search).get("code");
+      let error: Error | null = null;
+      if (code) {
+        const result = await supabase.auth.exchangeCodeForSession(code);
+        error = result.error;
+      }
+      const session = await supabase.auth.getSession();
+      if (!active) return;
+      if (session.data.session) {
+        setRecoveryReady(true);
+        setRecoveryMessage("");
+      } else {
+        setRecoveryReady(false);
+        setRecoveryMessage(error?.message || "This password-reset link is invalid or expired. Request a new one.");
+      }
+    };
+    void prepareRecovery();
+    return () => { active = false; };
+  }, [kind]);
   const router = useRouter();
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (kind === "reset" && !recoveryReady) return;
     const origin = location.origin;
     run(async () => {
       const { error } =
@@ -39,8 +66,9 @@ export function AuthForm({ kind }: { kind: Kind }) {
         {kind !== "reset" && <label className="block">Email<input className="field" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>}
         {kind !== "forgot" && <label className="block">Password<input className="field" type="password" required minLength={kind === "login" ? 1 : 10}
           autoComplete={kind === "login" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} /></label>}
-        <button className="btn w-full" disabled={busy}>{busy ? "Please wait…" : TITLE[kind]}</button>
+        <button className="btn w-full" disabled={busy || (kind === "reset" && !recoveryReady)}>{busy ? "Please wait…" : TITLE[kind]}</button>
         {status}
+        {kind === "reset" && !recoveryReady && <p className="error">{recoveryMessage || "Validating your reset link…"}</p>}
         {kind === "login" && <p className="text-sm"><Link href="/forgot-password">Forgot password?</Link> · <Link href="/register">Create account</Link></p>}
         {kind === "register" && <p className="text-sm"><Link href="/login">I already have an account</Link></p>}
       </form>
