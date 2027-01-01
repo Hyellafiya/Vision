@@ -21,6 +21,7 @@ Send `Authorization: Bearer <Supabase access token>`. Errors are `{"error": "mes
 | `/me` | GET, DELETE `{confirm: email}` | Dashboard, account deletion |
 | `/models` | GET | Available models and setup state |
 | `/graph` | GET, POST `{conversation_id}`, DELETE | Knowledge graph |
+| `/report` | POST `{reason, content}` | Report generated content (rate-limited) |
 | `/billing/checkout`, `/billing/webhook` | POST | Paystack |
 | `/keys`, `/keys/{id}` | GET, POST; DELETE | Developer keys (Enterprise) |
 | `/admin/analytics, models, providers, users, settings, announce` | various | Admins only |
@@ -34,7 +35,7 @@ Send `Authorization: Bearer <Supabase access token>`. Errors are `{"error": "mes
 
 Modes: `quick reasoning coding writing data learning translation summarize documents`.
 
-Events: `status`, `notice`, `sources`, `model`, `delta`, then `done` (cleaned full text, citations,
+Events: `status`, `notice`, `v_sources`, `model`, `delta`, then `done` (cleaned full text, citations,
 related questions, ids) or `error`. Replace streamed text with `done.content`.
 
 ## Developer API

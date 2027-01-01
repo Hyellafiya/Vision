@@ -6,7 +6,7 @@ One platform. Multiple AI models. Intelligent orchestration. One excellent answe
 
 | Part | State |
 |---|---|
-| Backend logic and endpoints | 10 automated tests pass, with the database, model and search APIs faked inside the tests |
+| Backend logic and endpoints | 11 automated tests pass, with the database, model and search APIs faked inside the tests |
 | SQL migrations 0001 and 0002 | Tested on real PostgreSQL, including isolation between users and one-time payment grants |
 | Web app | Syntax-checked. Chat, Discover, Studio, Plans and sign-in previewed in a browser with sample data and stand-ins for Next.js, sign-in and Markdown. **Never installed or built with Next.js**; other screens not viewed |
 | FastAPI | Not available where this was built. The server was run on Starlette, which FastAPI extends |
@@ -17,7 +17,7 @@ It is not production-ready until the checklist at the end passes with your own a
 
 ## Set up
 
-1. **Supabase.** Create a project. In the SQL editor run `supabase/migrations/0001`, `0002`, `0003` in order.
+1. **Supabase.** Create a project. In the SQL editor run `supabase/migrations/0001_schema.sql` through `0004_reports.sql` in order.
 2. In Authentication: enable **Email** only, turn **Confirm email** on, keep every other provider off,
    set minimum password length to 10, and add your site's `/verify-email` and `/reset-password` to the redirect URLs.
 3. **API**
@@ -36,8 +36,9 @@ It is not production-ready until the checklist at the end passes with your own a
    cp .env.example .env.local   # public values only
    npm run typecheck && npm run dev
    ```
+   For Android and iOS, follow [`mobile/README.md`](mobile/README.md). The mobile app uses the same API and Supabase accounts.
 5. Register, verify your email, then make yourself admin in the SQL editor:
-   `update profiles set role='admin' where email='you@example.com';`
+   `update v_profiles set role='admin' where email='you@example.com';`
 6. In **Admin**, set model prices. Unpriced models do not count towards spend limits.
 
 You need at least Supabase, Tavily and one model provider. Model Council needs two models.
@@ -54,6 +55,7 @@ You need at least Supabase, Tavily and one model provider. Model Council needs t
 
 ```
 frontend/  Next.js, TypeScript, Tailwind, Supabase Auth
+mobile/    Expo, React Native, TypeScript, shared Supabase Auth and API
 backend/app/
   router.py  classifies the task and ranks models      llm.py    streaming, retry, fallback
   engine.py  search answers, council, research, agents  web.py    search, safe page fetch

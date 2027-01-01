@@ -163,6 +163,16 @@ def test_chat_streams_cites_saves_and_isolates(mem):
     assert client.get(f"/share/{token}").status_code == 200
 
 
+def test_report_saves_to_shared_database_and_validates_reason(mem):
+    response = client.post("/report", json={"reason": "harmful", "content": "Reported answer"}, headers=auth(A))
+    assert response.status_code == 200 and response.json() == {"ok": True}
+    report = mem.t["content_reports"][0]
+    assert report["user_id"] == A
+    assert report["content"] == "Reported answer"
+    invalid = client.post("/report", json={"reason": "spam", "content": "Reported answer"}, headers=auth(B))
+    assert invalid.status_code == 400
+
+
 def test_fallback_and_refund(mem, monkeypatch):
     def flaky(request):
         return httpx.Response(500) if "openai" in str(request.url) else sse("ok")

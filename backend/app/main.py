@@ -60,6 +60,7 @@ routes = [
     r("/me", ws.me, "GET", "DELETE"),
     r("/models", ws.models),
     r("/graph", ws.graph, "GET", "POST", "DELETE"),
+    r("/report", ws.report, "POST"),
     r("/billing/checkout", ws.checkout, "POST"),
     r("/billing/webhook", ws.paystack_webhook, "POST"),
     r("/keys", ws.api_keys, "GET", "POST"),
