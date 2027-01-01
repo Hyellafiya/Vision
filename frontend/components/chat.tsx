@@ -86,7 +86,7 @@ export function Chat({ mode: initial = "quick", conversationId, researchId, draf
   }, []);
   useEffect(() => {
     if (conversationId && email)
-      api(`/conversations/${conversationId}`).then((c) => { setMessages(c.messages); setMode(c.mode); }).catch((e) => setError(e.message));
+      api(`/conversations/${conversationId}`).then((c) => { setMessages((c.v_messages ?? []).map((m: any) => ({ ...m, sources: m.v_sources ?? [] }))); setMode(c.mode); }).catch((e) => setError(e.message));
   }, [conversationId, email]);
   useEffect(() => {
     if (!chosen.current && prefs.data?.default_mode && MODES[prefs.data.default_mode]) setMode(prefs.data.default_mode);
