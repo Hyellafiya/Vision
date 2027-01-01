@@ -71,7 +71,7 @@ async def chat(request, user):
                     yield sse(event, payload)
                     continue
                 finished = True
-                payload["related"] = await engine.related(user["id"] if user else None, query, payload["content"])
+                payload["related"] = []  # Avoid a second LLM request after every answer.
                 if user:
                     payload.update(await save_turn(user, conversation, query, mode, payload))
                 yield sse("done", payload)
