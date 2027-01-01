@@ -162,7 +162,7 @@ export function Chat({ mode: initial = "quick", conversationId, researchId, draf
   };
 
   const fresh = messages.length === 0 && !conversationId;
-  const notReady = info.data && (!info.data.configured.models || !info.data.configured.search);
+  const notReady = info.data && (!info.data.configured.v_models || !info.data.configured.search);
   const chips = CHIPS.filter(([id]) => (id !== "deep" || (fresh && !researchId)));
   const others = Object.entries(MODES).filter(([id]) => !CHIPS.some((c) => c[0] === id));
 
@@ -211,7 +211,7 @@ export function Chat({ mode: initial = "quick", conversationId, researchId, draf
 
   const notices = <>
     {!email && <p className="mute text-center text-sm">Guest search is limited. <Link href="/register">Create an account</Link> to unlock every mode, files and history.</p>}
-    {notReady && <p className="error">Setup incomplete: {!info.data.configured.models && "no AI model is configured. "}{!info.data.configured.search && "web search is not configured."}</p>}
+    {notReady && <p className="error">Setup incomplete: {!info.data.configured.v_models && "no AI model is configured. "}{!info.data.configured.search && "web search is not configured."}</p>}
     {status && <p role="status" className="shimmer text-sm">{status}…</p>}
     {error && <p role="alert" className="error">{error}</p>}
     {action.status}
