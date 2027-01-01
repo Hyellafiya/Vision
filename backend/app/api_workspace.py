@@ -7,7 +7,7 @@ import uuid
 
 from . import engine, files, llm, web
 from .config import env, httpx
-from .core import ApiError, body, charge, endpoint, owned, refund, text, valid_uuid
+from .core import ApiError, body, charge, client_ip, endpoint, owned, refund, text, throttle, valid_uuid
 from .store import db
 
 NEWS = ["technology", "business", "science", "education", "world affairs", "politics", "sports",
@@ -226,6 +226,21 @@ async def graph(request, user):
     if request.method == "DELETE":
         await db.delete("v_kg_relations", {"user_id": uid})
     return await db.select("v_kg_relations", {"user_id": uid}, order="subject", limit=500)
+
+
+@endpoint(auth="optional")
+async def report(request, user):
+    throttle("report:" + (user["id"] if user else client_ip(request)), 10, 3600)
+    data = await body(request)
+    reason = data.get("reason")
+    if reason not in ("harmful", "inaccurate", "offensive", "other"):
+        raise ApiError(400, "Choose a reason")
+    await db.insert("content_reports", {
+        "user_id": user["id"] if user else None,
+        "reason": reason,
+        "content": text(data, "content", 20000),
+    })
+    return {"ok": True}
 
 
 # ---- billing (Paystack). Prices live in your Paystack plans, never in this code. ----
